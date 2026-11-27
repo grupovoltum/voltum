@@ -1022,7 +1022,7 @@ function byNombre(a,b){return (a.nombre||'').localeCompare(b.nombre||'');}
 function empById(id){return (USUARIOS||[]).find(function(x){return x.id===id;});}
 function allObras(){return (OB.obras&&OB.obras.length)?OB.obras:(DASH.obras||[]);}
 function obraNombreAny(oid){var o=allObras().find(function(x){return x.id==oid;});return o?o.nombre:'(obra)';}
-function obrasAsignables(curId){return allObras().filter(function(o){var e=(o.estado||'activa').toLowerCase();return e==='activa'||e==='pendiente'||o.id===curId;});}
+function obrasAsignables(curId){return allObras().filter(function(o){var e=(o.estado||'activa').toLowerCase();return e==='activa'||o.id===curId;});}
 
 function setupTareas(){
   if(TAREAS_LISTENING)return; TAREAS_LISTENING=true;
