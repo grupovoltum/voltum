@@ -121,10 +121,14 @@
     .main{width:100%}
     .topbar{padding:16px 18px 8px}
     .content{padding:12px 18px 40px}
+    .apptop{padding:10px 18px}
     .hamb{display:inline-grid !important}
     .grid2{grid-template-columns:1fr}
   }
   .hamb{display:none;place-items:center;background:var(--panel);color:#fff;border:none;width:40px;height:40px;border-radius:9px;cursor:pointer}
+  .apptop{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;padding:11px 30px;background:var(--panel);border-bottom:1px solid var(--panel-line)}
+  .apptop-brand{display:flex;align-items:center;gap:9px}
+  .apptop-tag{font-size:9px;background:#1e1e1e;color:var(--volt);padding:2px 6px;border-radius:5px;letter-spacing:1px;font-weight:600}
   .scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:39;display:none}
   .scrim.open{display:block}
 
@@ -228,8 +232,7 @@
 <div id="app" class="hidden">
   <div class="scrim" id="scrim" onclick="toggleSide(false)"></div>
   <aside class="side" id="side">
-    <div class="side-brand"><div class="logo-v" style="width:34px;height:26px"></div><div class="logo-word" style="width:112px;height:18px"></div><div class="tag">PAGE</div></div>
-    <nav class="nav-group" id="nav"></nav>
+    <nav class="nav-group" id="nav" style="margin-top:14px"></nav>
     <div class="side-foot">
       <div class="user-chip" onclick="logout()" title="Cerrar sesión">
         <div class="avatar" id="u-avatar">–</div>
@@ -241,8 +244,11 @@
     </div>
   </aside>
   <div class="main">
-    <div class="topbar">
+    <header class="apptop">
       <button class="hamb" onclick="toggleSide(true)">☰</button>
+      <div class="apptop-brand"><div class="logo-v" style="width:31px;height:24px"></div><div class="logo-word" style="width:102px;height:17px"></div><span class="apptop-tag">PAGE</span></div>
+    </header>
+    <div class="topbar">
       <div style="flex:1">
         <h1 id="view-title">–</h1>
         <div class="desc" id="view-desc"></div>
@@ -320,7 +326,6 @@ var ICO={
 var MODULOS={
   inicio:{label:'Inicio',ico:'home',title:'',desc:'',roles:['socio','colaborador']},
   obras:{label:'Obras',ico:'obras',title:'Obras',desc:'Obras en curso, ambientes y producción',roles:['socio','colaborador']},
-  cobranzas:{label:'Cobranzas',ico:'cobranzas',title:'Cobranzas',desc:'Plata por obra, sincronizada con la Caja',roles:['socio']},
   finanzas:{label:'Finanzas',ico:'finanzas',title:'Finanzas',desc:'Ingresos, gastos, jornales y retiros por mes',roles:['socio']},
   calendario:{label:'Calendario',ico:'cal',title:'Calendario',desc:'Agenda semanal del equipo',roles:['socio']},
   presupuestador:{label:'Presupuestador',ico:'presu',title:'Presupuestador',desc:'Generá presupuestos de mano de obra',roles:['socio']},
@@ -418,6 +423,7 @@ function buildNav(){
 
 function go(mod){
   if(!MODULOS[mod] || allowedModules().indexOf(mod)<0) return;
+  if(mod==='presupuestador'){ window.open('https://grupovoltum.github.io/voltum-presupuestos/','_blank'); return; }
   currentView=mod;
   document.querySelectorAll('.nav-btn').forEach(function(b){ b.classList.toggle('active',b.dataset.mod===mod); });
   $('#view-title').textContent=MODULOS[mod].title;
@@ -425,10 +431,8 @@ function go(mod){
   toggleSide(false);
   if(mod==='inicio') renderInicio();
   else if(mod==='obras'){ openObraId=null; setupObras(); renderObras(); }
-  else if(mod==='cobranzas'){ openCobId=null; setupCobranzas(); renderCobranzas(); }
   else if(mod==='finanzas'){ setupFinanzas(); renderFinanzas(); }
   else if(mod==='calendario') renderCalendario();
-  else if(mod==='presupuestador') renderPresupuestador();
   else if(mod==='empleados') renderEmpleados();
   else renderSoon(mod);
 }
@@ -560,10 +564,6 @@ function renderInicioSocio(c){
   else html+='<div class="empty">No hay obras activas en este momento.</div>';
   if(obrasPend.length) html+=listaObrasCard('Pendientes de confirmar',obrasPend,'',true);
   if(finalizadas.length) html+=listaObrasCard('Finalizadas',finalizadas,'',true);
-  html+='<div class="card"><div class="card-h">Accesos rápidos</div><div style="display:flex;gap:10px;flex-wrap:wrap">'+
-    '<button class="btn primary" onclick="go(\'presupuestador\')">Nuevo presupuesto</button>'+
-    '<button class="btn" onclick="go(\'obras\')">Ver obras</button>'+
-  '</div></div>';
   c.innerHTML=html;
 }
 function renderInicioColab(c){
@@ -591,7 +591,9 @@ function renderInicioColab(c){
 var COB={listening:false}; var openCobId=null;
 function cobMovs(){return DASH.movimientos||[];}
 function esIngreso(t){return INGRESOS_DASH.indexOf(t)>=0;}
-function presupDe(o){ if(o&&o.valor)return Number(o.valor)||0; var p=DASH.prod[o.id]; if(p&&p.presupuesto&&p.presupuesto.total)return Number(p.presupuesto.total)||0; return 0; }
+function presupDe(o){ if(o&&o.valor)return Number(o.valor)||0; var p=(typeof OB!=='undefined'&&OB.prod&&OB.prod[o.id])||(DASH.prod&&DASH.prod[o.id]); if(p&&p.presupuesto&&p.presupuesto.total)return Number(p.presupuesto.total)||0; return 0; }
+function findObraAny(oid){ return (typeof OB!=='undefined'&&(OB.obras||[]).find(function(x){return x.id===oid;}))||(DASH.obras||[]).find(function(x){return x.id===oid;}); }
+function cliNombreObra(cid){ var c=(typeof OB!=='undefined'&&(OB.clientes||[]).find(function(x){return x.id==cid;}))||(DASH.clientes||[]).find(function(x){return x.id==cid;}); return c?c.nombre:'—'; }
 function gastadoDe(oid){return cobMovs().filter(function(m){return m.obraId==oid && !esIngreso(m.tipo);}).reduce(function(a,b){return a+(Number(b.importe)||0);},0);}
 function movsDe(oid){return cobMovs().filter(function(m){return m.obraId==oid;}).slice().sort(function(a,b){return (b.fecha||'').localeCompare(a.fecha||'');});}
 function tipoLabel(t){var m={cobro:'Cobro',ingreso:'Ingreso',deposito:'Depósito',gasto:'Gasto',pago:'Pago',retiro:'Retiro',otro:'Otro'};return m[t]||t;}
@@ -669,11 +671,10 @@ function renderCobranzaDetalle(){
   c.innerHTML=html;
 }
 function cobroModal(oid){
-  var o=DASH.obras.find(function(x){return x.id===oid;}); if(!o)return;
-  var saldo=presupDe(o)-cobradoDe(o.id);
+  var o=findObraAny(oid); if(!o)return;
   modal('<div class="modal-head"><h2>Registrar cobro</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
     '<div class="modal-body">'+
-      '<div style="font-size:13px;color:var(--ink-soft);margin-bottom:12px">'+esc(o.nombre)+' · '+esc(dashClienteNombre(o.clienteId))+(saldo>0?('<br><span style="color:var(--amber);font-weight:600">Falta cobrar '+fmtMoney(saldo)+'</span>'):'')+'</div>'+
+      '<div style="font-size:13px;color:var(--ink-soft);margin-bottom:12px">'+esc(o.nombre)+' · '+esc(cliNombreObra(o.clienteId))+'</div>'+
       '<div class="grid2"><div class="field"><label>Importe</label><input id="cob-imp" type="number" inputmode="numeric" placeholder="0"></div>'+
       '<div class="field"><label>Fecha</label><input id="cob-fecha" type="date" value="'+isoDate(new Date())+'"></div></div>'+
       '<div class="field"><label>Concepto</label><input id="cob-concepto" placeholder="Ej: Seña, Avance 1, Saldo final"></div>'+
@@ -682,7 +683,7 @@ function cobroModal(oid){
   setTimeout(function(){var e=document.getElementById('cob-imp');if(e)e.focus();},50);
 }
 function guardarCobro(oid){
-  var o=DASH.obras.find(function(x){return x.id===oid;}); if(!o)return;
+  var o=findObraAny(oid); if(!o)return;
   var imp=Math.round(parseFloat(document.getElementById('cob-imp').value)||0);
   var fecha=document.getElementById('cob-fecha').value||isoDate(new Date());
   var concepto=(document.getElementById('cob-concepto').value||'').trim()||'Cobro';
@@ -692,10 +693,10 @@ function guardarCobro(oid){
   closeModal();
 }
 function ajustarPresup(oid){
-  var o=DASH.obras.find(function(x){return x.id===oid;}); if(!o)return;
+  var o=findObraAny(oid); if(!o)return;
   var nn=prompt('Total presupuestado de la obra ($):',presupDe(o)||'');
   if(nn===null)return; var v=Math.round(parseFloat(nn)||0); if(v<0)return;
-  db.collection('obras').doc(String(oid)).set({valor:v},{merge:true}).then(function(){ o.valor=v; toast('Presupuesto actualizado'); if(currentView==='cobranzas')renderCobranzas(); }).catch(function(e){alert('Error: '+e.message);});
+  db.collection('obras').doc(String(oid)).set({valor:v},{merge:true}).then(function(){ var oo=findObraAny(oid); if(oo)oo.valor=v; toast('Presupuesto actualizado'); if(currentView==='obras')renderObras(); }).catch(function(e){alert('Error: '+e.message);});
 }
 
 /* ============================================================
@@ -817,6 +818,26 @@ function setupObras(){
     if(planoOpen()){ plRefreshFromProd(); }
     else if(currentView==='obras')renderObras();
   });
+  if(isSocio()){
+    db.collection('movimientos').onSnapshot(function(s){
+      DASH.movimientos=s.docs.map(function(d){return d.data();});
+      if(currentView==='obras'&&openObraId&&!planoOpen())renderObras();
+    },function(){});
+  }
+}
+function obraFinanzasCard(o){
+  var presup=presupDe(o), gastado=gastadoDe(o.id), result=cobradoDe(o.id)-gastado;
+  var ms=movsDe(o.id);
+  var rows=ms.length?ms.map(function(m){var pos=esIngreso(m.tipo);return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0 8px 10px;border-top:1px solid var(--line)"><div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:600">'+esc(m.concepto||tipoLabel(m.tipo))+'</div><div style="font-size:11.5px;color:var(--ink-faint)">'+fmtFechaCorta(m.fecha)+' · '+esc(tipoLabel(m.tipo))+'</div></div><div style="font-weight:700;font-family:\'Space Grotesk\';white-space:nowrap;color:'+(pos?'var(--volt-deep)':'var(--red)')+'">'+(pos?'+ ':'− ')+fmtMoney(Math.abs(Number(m.importe)||0))+'</div></div>';}).join(''):'<div class="empty" style="padding:6px 0 2px 10px">Sin movimientos. Los gastos y jornales se cargan desde la Caja.</div>';
+  return '<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><div class="card-h" style="margin:0">Plata de la obra</div><button class="btn primary sm" onclick="cobroModal(\''+o.id+'\')">'+ICO.plus+' Cobro</button></div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">'+
+      cobMetric('Presupuestado',fmtMoney(presup),'var(--ink)')+
+      cobMetric('Gastos',fmtMoney(gastado),'var(--red)')+
+      cobMetric('Resultado',fmtMoney(result),result>=0?'var(--volt-deep)':'var(--red)')+
+    '</div>'+
+    '<div style="margin-top:10px"><button class="btn ghost sm" onclick="ajustarPresup(\''+o.id+'\')">Ajustar presupuestado</button></div>'+
+    '<details style="margin-top:8px"><summary style="cursor:pointer;list-style:none;font-size:13px;font-weight:600;color:var(--ink-soft);padding:8px 0;border-top:1px solid var(--line)">Cuenta corriente · '+ms.length+'</summary><div style="padding-top:2px">'+rows+'</div></details>'+
+  '</div>';
 }
 
 function obClienteNombre(id){var c=OB.clientes.find(function(x){return x.id==id;});return c?c.nombre:'—';}
@@ -891,6 +912,7 @@ function renderObraDetail(){
   html+=etapasObraCard(o.id,p);
   html+=sectoresCard(o.id,p,soc);
   html+=pendientesCard(o.id,p,soc);
+  if(soc)html+=obraFinanzasCard(o);
   html+='<div class="card" style="background:var(--bg)"><div class="card-h">Tareas generales</div>'+
     taskRowObra(o.id,'acometida','Acometida',p)+taskRowObra(o.id,'tablero','Armado de tablero',p)+'</div>';
   html+=planosCard(o.id,p,soc);
