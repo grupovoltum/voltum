@@ -1091,6 +1091,54 @@ function saveTarea(id){
   }
   closeModal();
 }
+/* ---- Asignación rápida: varios empleados × varios días de una ---- */
+function asignarRapidoModal(opts){
+  opts=opts||{};
+  var days=weekDays(CAL_OFF); var diasN=['Lun','Mar','Mié','Jue','Vie','Sáb'];
+  var oOpts='<option value="">— Elegí una obra —</option>'+obrasAsignables(opts.obraId||'').slice().sort(byNombre).map(function(o){return '<option value="'+o.id+'"'+(opts.obraId===o.id?' selected':'')+'>'+esc(o.nombre)+'</option>';}).join('');
+  var emps=(USUARIOS||[]).slice().sort(byNombre);
+  var pre=opts.empleadoId;
+  var empBoxes=emps.map(function(u){var col=u.color||'#8A94A8';var ck=(pre===u.id)?' checked':'';return '<label style="display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;cursor:pointer;background:var(--card)"><input type="checkbox" class="ar-emp" value="'+u.id+'"'+ck+' style="width:17px;height:17px;flex-shrink:0"><span style="width:12px;height:12px;border-radius:50%;background:'+col+';flex-shrink:0"></span><span style="font-size:13.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis">'+esc(u.nombre)+'</span></label>';}).join('');
+  var dayBoxes=days.map(function(d,i){var iso=isoDate(d);var ck=opts.fecha===iso?' checked':'';return '<label style="display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;border:1px solid var(--line);border-radius:9px;cursor:pointer"><input type="checkbox" class="ar-day" value="'+iso+'"'+ck+' style="width:17px;height:17px"><span style="font-size:11px;font-weight:600">'+diasN[i]+'</span><span style="font-size:11px;color:var(--ink-faint)">'+d.getDate()+'</span></label>';}).join('');
+  modal('<div class="modal-head"><h2>Asignación rápida</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
+    '<div class="modal-body">'+
+      '<div class="field"><label>Obra</label><select id="ar-obra">'+oOpts+'</select></div>'+
+      '<div class="field"><label>¿Qué hay que hacer?</label><input id="ar-desc" placeholder="Ej: Cablear circuito de tomas"></div>'+
+      '<div class="field"><label>¿Quiénes? <span style="font-weight:400;color:var(--ink-faint)">— tildá uno o varios</span></label><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:7px">'+empBoxes+'</div></div>'+
+      '<div class="field"><label>¿Qué días? <span style="font-weight:400;color:var(--ink-faint)">— '+fmtRango(days[0],days[5])+'</span></label>'+
+        '<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:8px">'+dayBoxes+'</div>'+
+        '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" onclick="arSetDays(\'lv\')">Lun a Vie</button><button type="button" class="btn sm" onclick="arSetDays(\'week\')">Toda la semana</button><button type="button" class="btn sm" onclick="arSetDays(\'none\')">Ninguno</button></div>'+
+      '</div>'+
+      '<div style="font-size:12px;color:var(--ink-faint)">Crea la misma tarea para cada empleado tildado en cada día tildado. Si ya existe, no la duplica.</div>'+
+    '</div>'+
+    '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="asignarRapidoCrear()">Asignar</button></div>');
+  setTimeout(function(){var el=document.getElementById('ar-desc');if(el)el.focus();},60);
+}
+function arSetDays(mode){
+  var boxes=document.querySelectorAll('.ar-day');
+  Array.prototype.forEach.call(boxes,function(b,i){ if(mode==='week')b.checked=true; else if(mode==='none')b.checked=false; else if(mode==='lv')b.checked=(i<5); });
+}
+function asignarRapidoCrear(){
+  var obraId=document.getElementById('ar-obra').value;
+  var desc=(document.getElementById('ar-desc').value||'').trim();
+  var emps=Array.prototype.map.call(document.querySelectorAll('.ar-emp:checked'),function(b){return b.value;});
+  var dias=Array.prototype.map.call(document.querySelectorAll('.ar-day:checked'),function(b){return b.value;});
+  if(!obraId){alert('Elegí una obra.');return;}
+  if(!desc){alert('Escribí qué hay que hacer.');return;}
+  if(!emps.length){alert('Tildá al menos un empleado.');return;}
+  if(!dias.length){alert('Tildá al menos un día.');return;}
+  var proms=[],creadas=0,saltadas=0;
+  emps.forEach(function(eid){ dias.forEach(function(f){
+    var dup=TAREAS.some(function(t){return t.empleadoId===eid&&t.fecha===f&&t.obraId===obraId&&(t.descripcion||'').trim().toLowerCase()===desc.toLowerCase();});
+    if(dup){saltadas++;return;}
+    var nid=uid();
+    proms.push(db.collection('tareas').doc(nid).set({id:nid,obraId:obraId,descripcion:desc,empleadoId:eid,fecha:f,hecha:false,origen:'libre',creado:new Date().toISOString()}));
+    creadas++;
+  });});
+  if(!proms.length){ toast('Ya estaban todas asignadas'); closeModal(); return; }
+  Promise.all(proms).then(function(){ toast(creadas+(creadas===1?' tarea creada':' tareas creadas')+(saltadas?(' · '+saltadas+' ya existían'):'')); }).catch(function(e){alert('Error: '+e.message);});
+  closeModal();
+}
 function delTarea(id){
   var t=TAREAS.find(function(x){return x.id===id;}); if(!t)return;
   if(!confirm('¿Eliminar esta tarea?'))return;
@@ -1268,7 +1316,8 @@ function renderCalendario(){
     '<button class="btn ghost sm" onclick="calWeek(1)">›</button>'+
     '<div style="font-weight:600;margin-left:6px">'+fmtRango(days[0],days[5])+'</div>'+
     '<button class="btn sm" style="margin-left:auto" onclick="waMenu()">📲 WhatsApp</button>'+
-    '<button class="btn primary sm" onclick="tareaModal({})">'+ICO.plus+' Nueva tarea</button>'+
+    '<button class="btn sm" onclick="tareaModal({})">'+ICO.plus+' Nueva</button>'+
+    '<button class="btn primary sm" onclick="asignarRapidoModal({})">⚡ Asignar rápido</button>'+
   '</div>';
   var emps=(USUARIOS||[]).slice().sort(byNombre);
   var thead='<th style="position:sticky;left:0;background:var(--card);z-index:2;min-width:140px">Empleado</th>'+days.map(function(d,i){return '<th'+(isoDate(d)===hoy?' style="color:var(--volt-deep)"':'')+'>'+diasN[i]+' '+d.getDate()+'</th>';}).join('');
@@ -1280,7 +1329,7 @@ function renderCalendario(){
       var chips=mine.map(function(t){return tareaChip(t,col);}).join('');
       return '<td style="background:'+(iso===hoy?'var(--bg)':'transparent')+'"><div style="display:flex;flex-direction:column;gap:5px;min-width:130px">'+chips+'<button class="cal-add" onclick="tareaModal({empleadoId:\''+u.id+'\',fecha:\''+iso+'\'})">+</button></div></td>';
     }).join('');
-    return '<tr><td style="position:sticky;left:0;background:var(--card);z-index:1"><div style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:14px;border-radius:50%;background:'+col+';flex-shrink:0"></span><div style="min-width:0"><div style="font-weight:600;font-size:13px">'+esc(u.nombre)+'</div><div style="font-size:11px;color:var(--ink-faint)">'+esc(u.oficio||'')+'</div></div></div></td>'+cells+'</tr>';
+    return '<tr><td style="position:sticky;left:0;background:var(--card);z-index:1"><div style="display:flex;align-items:center;gap:8px"><span style="width:14px;height:14px;border-radius:50%;background:'+col+';flex-shrink:0"></span><div style="min-width:0;flex:1"><div style="font-weight:600;font-size:13px">'+esc(u.nombre)+'</div><div style="font-size:11px;color:var(--ink-faint)">'+esc(u.oficio||'')+'</div></div><button class="btn-ico" style="padding:4px;flex-shrink:0" title="Asignar a '+esc(u.nombre)+' varios días" onclick="asignarRapidoModal({empleadoId:\''+u.id+'\'})">⚡</button></div></td>'+cells+'</tr>';
   }).join('');
   var obrasAP=allObras().filter(function(o){var e=(o.estado||'activa').toLowerCase();return e==='activa'||e==='pendiente';}).sort(byNombre);
   var listHtml=obrasAP.length?obrasAP.map(function(o){
