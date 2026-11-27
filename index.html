@@ -620,9 +620,18 @@ function renderCobranzas(){
     cobTile('Cobrado',fmtMoney(totalCob),'var(--volt-deep)')+
     cobTile('Presupuestado',fmtMoney(totalPresup),'var(--ink-soft)')+'</div>';
   if(!rows.length){ html+='<div class="empty">Todavía no hay obras con presupuesto ni movimientos. El total presupuestado se carga desde el Presupuestador, y los cobros/gastos desde la Caja.</div>'; c.innerHTML=html; return; }
-  html+=rows.map(cobRow).join('');
+  function _cat(o){return (o.estado||'activa').toLowerCase();}
+  var activas=rows.filter(function(r){return _cat(r.o)==='activa';});
+  var pend=rows.filter(function(r){return _cat(r.o)==='pendiente';});
+  var fin=rows.filter(function(r){return _cat(r.o)==='finalizada';});
+  html+= activas.length? activas.map(cobRow).join('') : '<div class="empty">No hay obras activas con presupuesto ni movimientos.</div>';
   html+='<div style="font-size:12px;color:var(--ink-faint);padding:10px 4px">Cobros y gastos salen de la Caja. Un cobro que cargues acá también aparece en la Caja.</div>';
+  if(pend.length) html+=cobCollapse('Pendientes de confirmar',pend);
+  if(fin.length) html+=cobCollapse('Finalizadas',fin);
   c.innerHTML=html;
+}
+function cobCollapse(title,arr){
+  return '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600;font-size:13px;color:var(--ink-soft);padding:10px 2px;list-style:none">▸ '+title+' · '+arr.length+'</summary><div style="padding-top:6px">'+arr.map(cobRow).join('')+'</div></details>';
 }
 function cobRow(r){
   var o=r.o; var pct=r.presup>0?Math.min(100,Math.round(r.cobrado/r.presup*100)):(r.cobrado>0?100:0);
