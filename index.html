@@ -311,13 +311,15 @@ var ICO={
   trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
   edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>',
   x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>',
-  cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>'
+  cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+  cobranzas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>'
 };
 
 /* ---------- MÓDULOS y permisos por rol ---------- */
 var MODULOS={
   inicio:{label:'Inicio',ico:'home',title:'',desc:'',roles:['socio','colaborador']},
   obras:{label:'Obras',ico:'obras',title:'Obras',desc:'Obras en curso, ambientes y producción',roles:['socio','colaborador']},
+  cobranzas:{label:'Cobranzas',ico:'cobranzas',title:'Cobranzas',desc:'Plata por obra, sincronizada con la Caja',roles:['socio']},
   calendario:{label:'Calendario',ico:'cal',title:'Calendario',desc:'Agenda semanal del equipo',roles:['socio']},
   presupuestador:{label:'Presupuestador',ico:'presu',title:'Presupuestador',desc:'Generá presupuestos de mano de obra',roles:['socio']},
   empleados:{label:'Empleados',ico:'users',title:'Empleados',desc:'Tu equipo: oficios, colores y accesos',roles:['socio']}
@@ -421,6 +423,7 @@ function go(mod){
   toggleSide(false);
   if(mod==='inicio') renderInicio();
   else if(mod==='obras'){ openObraId=null; setupObras(); renderObras(); }
+  else if(mod==='cobranzas'){ openCobId=null; setupCobranzas(); renderCobranzas(); }
   else if(mod==='calendario') renderCalendario();
   else if(mod==='presupuestador') renderPresupuestador();
   else if(mod==='empleados') renderEmpleados();
@@ -454,12 +457,13 @@ function rangoSemana(){
 
 async function loadDash(){
   var tasks=[ db.collection('obras').get(), db.collection('clientes').get(), db.collection('obras_prod').get() ];
-  if(isSocio()){ tasks.push(db.collection('presupuestos').get()); }
+  if(isSocio()){ tasks.push(db.collection('presupuestos').get()); tasks.push(db.collection('movimientos').get()); }
   var res=await Promise.all(tasks);
   DASH.obras=res[0].docs.map(function(d){return d.data();});
   DASH.clientes=res[1].docs.map(function(d){return d.data();});
   DASH.prod={}; res[2].docs.forEach(function(d){DASH.prod[d.id]=d.data();});
   DASH.presupuestos=(isSocio()&&res[3])?res[3].docs.map(function(d){return d.data();}):[];
+  DASH.movimientos=(isSocio()&&res[4])?res[4].docs.map(function(d){return d.data();}):[];
   DASH.loaded=true;
 }
 
@@ -572,6 +576,113 @@ function renderInicioColab(c){
   }
   html+='<button class="btn primary" onclick="go(\'obras\')">Ir a Obras</button>';
   c.innerHTML=html;
+}
+
+/* ============================================================
+   MÓDULO COBRANZAS · plata por obra (sincronizado con Caja)
+   Lee obras.valor (presupuestado) + movimientos (compartidos con Caja).
+   Un cobro cargado acá se escribe en 'movimientos' y aparece en la Caja.
+   ============================================================ */
+var COB={listening:false}; var openCobId=null;
+function cobMovs(){return DASH.movimientos||[];}
+function esIngreso(t){return INGRESOS_DASH.indexOf(t)>=0;}
+function presupDe(o){ if(o&&o.valor)return Number(o.valor)||0; var p=DASH.prod[o.id]; if(p&&p.presupuesto&&p.presupuesto.total)return Number(p.presupuesto.total)||0; return 0; }
+function gastadoDe(oid){return cobMovs().filter(function(m){return m.obraId==oid && !esIngreso(m.tipo);}).reduce(function(a,b){return a+(Number(b.importe)||0);},0);}
+function movsDe(oid){return cobMovs().filter(function(m){return m.obraId==oid;}).slice().sort(function(a,b){return (b.fecha||'').localeCompare(a.fecha||'');});}
+function tipoLabel(t){var m={cobro:'Cobro',ingreso:'Ingreso',deposito:'Depósito',gasto:'Gasto',pago:'Pago',retiro:'Retiro',otro:'Otro'};return m[t]||t;}
+function setupCobranzas(){
+  if(COB.listening)return; COB.listening=true;
+  db.collection('movimientos').onSnapshot(function(s){
+    DASH.movimientos=s.docs.map(function(d){return d.data();});
+    if(currentView==='cobranzas')renderCobranzas();
+    else if(currentView==='inicio')renderInicio();
+  },function(e){});
+}
+function openCobranza(id){openCobId=id;renderCobranzas();window.scrollTo(0,0);}
+function backCobranzas(){openCobId=null;renderCobranzas();}
+function refreshCob(){DASH.loaded=false;loadDash().then(renderCobranzas);}
+function cobTile(label,val,color){return '<div class="card" style="margin:0;padding:15px 16px"><div style="font-size:20px;font-weight:800;font-family:\'Space Grotesk\';color:'+(color||'var(--ink)')+'">'+val+'</div><div style="font-size:12px;color:var(--ink-faint);margin-top:2px">'+label+'</div></div>';}
+function renderCobranzas(){
+  if(!isSocio()){ $('#content').innerHTML='<div class="empty">Solo disponible para administradores.</div>'; return; }
+  var c=$('#content');
+  if(!DASH.loaded){ c.innerHTML='<div class="empty">Cargando…</div>'; loadDash().then(renderCobranzas).catch(function(){c.innerHTML='<div class="empty">No se pudo cargar.</div>';}); return; }
+  if(openCobId)return renderCobranzaDetalle();
+  var obras=DASH.obras.filter(function(o){return (o.estado||'activa').toLowerCase()!=='suspendida';});
+  var rows=obras.map(function(o){return {o:o,presup:presupDe(o),cobrado:cobradoDe(o.id)};}).filter(function(r){return r.presup>0 || cobMovs().some(function(m){return m.obraId==r.o.id;});});
+  rows.forEach(function(r){r.saldo=r.presup-r.cobrado;});
+  rows.sort(function(a,b){return b.saldo-a.saldo;});
+  var totalCob=rows.reduce(function(a,r){return a+r.cobrado;},0);
+  var totalPresup=rows.reduce(function(a,r){return a+r.presup;},0);
+  var totalSaldo=rows.reduce(function(a,r){return a+Math.max(0,r.saldo);},0);
+  var html='<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn ghost sm" onclick="refreshCob()">↻ Actualizar</button></div>';
+  html+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px">'+
+    cobTile('Por cobrar',fmtMoney(totalSaldo),'var(--amber)')+
+    cobTile('Cobrado',fmtMoney(totalCob),'var(--volt-deep)')+
+    cobTile('Presupuestado',fmtMoney(totalPresup),'var(--ink-soft)')+'</div>';
+  if(!rows.length){ html+='<div class="empty">Todavía no hay obras con presupuesto ni movimientos. El total presupuestado se carga desde el Presupuestador, y los cobros/gastos desde la Caja.</div>'; c.innerHTML=html; return; }
+  html+=rows.map(cobRow).join('');
+  html+='<div style="font-size:12px;color:var(--ink-faint);padding:10px 4px">Cobros y gastos salen de la Caja. Un cobro que cargues acá también aparece en la Caja.</div>';
+  c.innerHTML=html;
+}
+function cobRow(r){
+  var o=r.o; var pct=r.presup>0?Math.min(100,Math.round(r.cobrado/r.presup*100)):(r.cobrado>0?100:0);
+  var saldoTxt=r.saldo>0?('Falta '+fmtMoney(r.saldo)):(r.saldo<0?('A favor '+fmtMoney(-r.saldo)):'Saldado ✓');
+  var saldoCol=r.saldo>0?'var(--amber)':(r.saldo<0?'var(--info)':'var(--volt-deep)');
+  return '<div class="card" onclick="openCobranza(\''+o.id+'\')" style="cursor:pointer">'+
+    '<div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:8px"><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px">'+esc(o.nombre)+'</div><div style="font-size:12px;color:var(--ink-faint)">'+esc(dashClienteNombre(o.clienteId))+'</div></div>'+estadoPill(o.estado)+'</div>'+
+    '<div style="height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-bottom:7px"><div style="height:100%;width:'+pct+'%;background:var(--volt)"></div></div>'+
+    '<div style="display:flex;justify-content:space-between;font-size:12.5px;gap:8px"><span style="color:var(--ink-faint)">Cobrado '+fmtMoney(r.cobrado)+' de '+fmtMoney(r.presup)+'</span><span style="font-weight:700;color:'+saldoCol+';white-space:nowrap">'+saldoTxt+'</span></div></div>';
+}
+function cobMetric(label,val,color){return '<div><div style="font-size:11px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.4px">'+label+'</div><div style="font-size:19px;font-weight:800;font-family:\'Space Grotesk\';color:'+(color||'var(--ink)')+';margin-top:2px">'+val+'</div></div>';}
+function renderCobranzaDetalle(){
+  var o=DASH.obras.find(function(x){return x.id===openCobId;});
+  if(!o){openCobId=null;return renderCobranzas();}
+  var c=$('#content');
+  var presup=presupDe(o), cobrado=cobradoDe(o.id), gastado=gastadoDe(o.id);
+  var saldo=presup-cobrado, result=cobrado-gastado;
+  $('#view-title').textContent=o.nombre; $('#view-desc').textContent='Cobranzas · '+dashClienteNombre(o.clienteId);
+  var html='<div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap"><button class="btn ghost sm" onclick="backCobranzas()">'+ICO.back+' Volver</button>'+estadoPill(o.estado)+'</div>';
+  html+='<div class="card"><div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">'+
+    cobMetric('Presupuestado',fmtMoney(presup),'var(--ink)')+
+    cobMetric('Cobrado',fmtMoney(cobrado),'var(--volt-deep)')+
+    cobMetric(saldo>=0?'Falta cobrar':'Cobrado de más',fmtMoney(Math.abs(saldo)),saldo>0?'var(--amber)':'var(--info)')+
+    cobMetric('Gastos de obra',fmtMoney(gastado),'var(--red)')+'</div>'+
+    '<div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px;color:var(--ink-faint)">Resultado (cobrado − gastos)</span><span style="font-weight:800;font-family:\'Space Grotesk\';font-size:18px;color:'+(result>=0?'var(--volt-deep)':'var(--red)')+'">'+fmtMoney(result)+'</span></div></div>';
+  html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px"><button class="btn primary" onclick="cobroModal(\''+o.id+'\')">'+ICO.plus+' Registrar cobro</button><button class="btn" onclick="ajustarPresup(\''+o.id+'\')">Ajustar presupuestado</button></div>';
+  var ms=movsDe(o.id);
+  var rows=ms.length?ms.map(function(m){var pos=esIngreso(m.tipo);return '<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:600">'+esc(m.concepto||tipoLabel(m.tipo))+'</div><div style="font-size:11.5px;color:var(--ink-faint)">'+fmtFechaCorta(m.fecha)+' · '+esc(tipoLabel(m.tipo))+'</div></div><div style="font-weight:700;font-family:\'Space Grotesk\';white-space:nowrap;color:'+(pos?'var(--volt-deep)':'var(--red)')+'">'+(pos?'+ ':'− ')+fmtMoney(Math.abs(Number(m.importe)||0))+'</div></div>';}).join(''):'<div class="empty" style="padding:8px 0 2px">Sin movimientos de esta obra todavía.</div>';
+  html+='<div class="card"><div class="card-h">Cuenta corriente · '+ms.length+'</div>'+rows+'</div>';
+  html+='<div style="font-size:12px;color:var(--ink-faint);padding:2px 4px 0">Sincronizado con la Caja. Los gastos y jornales se cargan desde la Caja.</div>';
+  c.innerHTML=html;
+}
+function cobroModal(oid){
+  var o=DASH.obras.find(function(x){return x.id===oid;}); if(!o)return;
+  var saldo=presupDe(o)-cobradoDe(o.id);
+  modal('<div class="modal-head"><h2>Registrar cobro</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
+    '<div class="modal-body">'+
+      '<div style="font-size:13px;color:var(--ink-soft);margin-bottom:12px">'+esc(o.nombre)+' · '+esc(dashClienteNombre(o.clienteId))+(saldo>0?('<br><span style="color:var(--amber);font-weight:600">Falta cobrar '+fmtMoney(saldo)+'</span>'):'')+'</div>'+
+      '<div class="grid2"><div class="field"><label>Importe</label><input id="cob-imp" type="number" inputmode="numeric" placeholder="0"></div>'+
+      '<div class="field"><label>Fecha</label><input id="cob-fecha" type="date" value="'+isoDate(new Date())+'"></div></div>'+
+      '<div class="field"><label>Concepto</label><input id="cob-concepto" placeholder="Ej: Seña, Avance 1, Saldo final"></div>'+
+    '</div>'+
+    '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="guardarCobro(\''+oid+'\')">Registrar</button></div>');
+  setTimeout(function(){var e=document.getElementById('cob-imp');if(e)e.focus();},50);
+}
+function guardarCobro(oid){
+  var o=DASH.obras.find(function(x){return x.id===oid;}); if(!o)return;
+  var imp=Math.round(parseFloat(document.getElementById('cob-imp').value)||0);
+  var fecha=document.getElementById('cob-fecha').value||isoDate(new Date());
+  var concepto=(document.getElementById('cob-concepto').value||'').trim()||'Cobro';
+  if(imp<=0){alert('Poné un importe mayor a 0.');return;}
+  var id='cob_'+uid();
+  db.collection('movimientos').doc(id).set({id:id,fecha:fecha,tipo:'cobro',importe:imp,concepto:concepto,clienteId:o.clienteId||'',obraId:oid}).then(function(){toast('Cobro registrado · también quedó en la Caja');}).catch(function(e){alert('Error: '+e.message);});
+  closeModal();
+}
+function ajustarPresup(oid){
+  var o=DASH.obras.find(function(x){return x.id===oid;}); if(!o)return;
+  var nn=prompt('Total presupuestado de la obra ($):',presupDe(o)||'');
+  if(nn===null)return; var v=Math.round(parseFloat(nn)||0); if(v<0)return;
+  db.collection('obras').doc(String(oid)).set({valor:v},{merge:true}).then(function(){ o.valor=v; toast('Presupuesto actualizado'); if(currentView==='cobranzas')renderCobranzas(); }).catch(function(e){alert('Error: '+e.message);});
 }
 
 /* ============================================================
