@@ -312,7 +312,8 @@ var ICO={
   edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>',
   x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>',
   cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
-  cobranzas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>'
+  cobranzas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>',
+  finanzas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="7"/><rect x="12" y="7" width="3" height="11"/><rect x="17" y="4" width="3" height="14"/></svg>'
 };
 
 /* ---------- MÓDULOS y permisos por rol ---------- */
@@ -320,6 +321,7 @@ var MODULOS={
   inicio:{label:'Inicio',ico:'home',title:'',desc:'',roles:['socio','colaborador']},
   obras:{label:'Obras',ico:'obras',title:'Obras',desc:'Obras en curso, ambientes y producción',roles:['socio','colaborador']},
   cobranzas:{label:'Cobranzas',ico:'cobranzas',title:'Cobranzas',desc:'Plata por obra, sincronizada con la Caja',roles:['socio']},
+  finanzas:{label:'Finanzas',ico:'finanzas',title:'Finanzas',desc:'Ingresos, gastos, jornales y retiros por mes',roles:['socio']},
   calendario:{label:'Calendario',ico:'cal',title:'Calendario',desc:'Agenda semanal del equipo',roles:['socio']},
   presupuestador:{label:'Presupuestador',ico:'presu',title:'Presupuestador',desc:'Generá presupuestos de mano de obra',roles:['socio']},
   empleados:{label:'Empleados',ico:'users',title:'Empleados',desc:'Tu equipo: oficios, colores y accesos',roles:['socio']}
@@ -424,6 +426,7 @@ function go(mod){
   if(mod==='inicio') renderInicio();
   else if(mod==='obras'){ openObraId=null; setupObras(); renderObras(); }
   else if(mod==='cobranzas'){ openCobId=null; setupCobranzas(); renderCobranzas(); }
+  else if(mod==='finanzas'){ setupFinanzas(); renderFinanzas(); }
   else if(mod==='calendario') renderCalendario();
   else if(mod==='presupuestador') renderPresupuestador();
   else if(mod==='empleados') renderEmpleados();
@@ -433,7 +436,7 @@ function go(mod){
 /* ============================================================
    MÓDULO INICIO (dashboard, según rol)
    ============================================================ */
-var DASH={obras:[],clientes:[],presupuestos:[],movimientos:[],prod:{},loaded:false};
+var DASH={obras:[],clientes:[],presupuestos:[],movimientos:[],retiros:[],jornales:[],prod:{},loaded:false};
 var INGRESOS_DASH=['cobro','ingreso','deposito'];
 function fmtMoney(n){return '$ '+(Number(n)||0).toLocaleString('es-AR');}
 function dashClienteNombre(id){var c=DASH.clientes.find(function(x){return x.id==id;});return c?c.nombre:'—';}
@@ -457,13 +460,15 @@ function rangoSemana(){
 
 async function loadDash(){
   var tasks=[ db.collection('obras').get(), db.collection('clientes').get(), db.collection('obras_prod').get() ];
-  if(isSocio()){ tasks.push(db.collection('presupuestos').get()); tasks.push(db.collection('movimientos').get()); }
+  if(isSocio()){ tasks.push(db.collection('presupuestos').get()); tasks.push(db.collection('movimientos').get()); tasks.push(db.collection('retiros').get()); tasks.push(db.collection('jornales').get()); }
   var res=await Promise.all(tasks);
   DASH.obras=res[0].docs.map(function(d){return d.data();});
   DASH.clientes=res[1].docs.map(function(d){return d.data();});
   DASH.prod={}; res[2].docs.forEach(function(d){DASH.prod[d.id]=d.data();});
   DASH.presupuestos=(isSocio()&&res[3])?res[3].docs.map(function(d){return d.data();}):[];
   DASH.movimientos=(isSocio()&&res[4])?res[4].docs.map(function(d){return d.data();}):[];
+  DASH.retiros=(isSocio()&&res[5])?res[5].docs.map(function(d){return d.data();}):[];
+  DASH.jornales=(isSocio()&&res[6])?res[6].docs.map(function(d){return d.data();}):[];
   DASH.loaded=true;
 }
 
@@ -617,7 +622,6 @@ function renderCobranzas(){
   var html='<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn ghost sm" onclick="refreshCob()">↻ Actualizar</button></div>';
   html+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px">'+
     cobTile('Por cobrar',fmtMoney(totalSaldo),'var(--amber)')+
-    cobTile('Cobrado',fmtMoney(totalCob),'var(--volt-deep)')+
     cobTile('Presupuestado',fmtMoney(totalPresup),'var(--ink-soft)')+'</div>';
   if(!rows.length){ html+='<div class="empty">Todavía no hay obras con presupuesto ni movimientos. El total presupuestado se carga desde el Presupuestador, y los cobros/gastos desde la Caja.</div>'; c.innerHTML=html; return; }
   function _cat(o){return (o.estado||'activa').toLowerCase();}
@@ -640,7 +644,7 @@ function cobRow(r){
   return '<div class="card" onclick="openCobranza(\''+o.id+'\')" style="cursor:pointer">'+
     '<div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:8px"><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px">'+esc(o.nombre)+'</div><div style="font-size:12px;color:var(--ink-faint)">'+esc(dashClienteNombre(o.clienteId))+'</div></div>'+estadoPill(o.estado)+'</div>'+
     '<div style="height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-bottom:7px"><div style="height:100%;width:'+pct+'%;background:var(--volt)"></div></div>'+
-    '<div style="display:flex;justify-content:space-between;font-size:12.5px;gap:8px"><span style="color:var(--ink-faint)">Cobrado '+fmtMoney(r.cobrado)+' de '+fmtMoney(r.presup)+'</span><span style="font-weight:700;color:'+saldoCol+';white-space:nowrap">'+saldoTxt+'</span></div></div>';
+    '<div style="display:flex;justify-content:space-between;font-size:12.5px;gap:8px"><span style="color:var(--ink-faint)">Presupuestado '+fmtMoney(r.presup)+'</span><span style="font-weight:700;color:'+saldoCol+';white-space:nowrap">'+saldoTxt+'</span></div></div>';
 }
 function cobMetric(label,val,color){return '<div><div style="font-size:11px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.4px">'+label+'</div><div style="font-size:19px;font-weight:800;font-family:\'Space Grotesk\';color:'+(color||'var(--ink)')+';margin-top:2px">'+val+'</div></div>';}
 function renderCobranzaDetalle(){
@@ -692,6 +696,63 @@ function ajustarPresup(oid){
   var nn=prompt('Total presupuestado de la obra ($):',presupDe(o)||'');
   if(nn===null)return; var v=Math.round(parseFloat(nn)||0); if(v<0)return;
   db.collection('obras').doc(String(oid)).set({valor:v},{merge:true}).then(function(){ o.valor=v; toast('Presupuesto actualizado'); if(currentView==='cobranzas')renderCobranzas(); }).catch(function(e){alert('Error: '+e.message);});
+}
+
+/* ============================================================
+   MÓDULO FINANZAS · ingresos, gastos, jornales y retiros por mes
+   Fuentes (compartidas con la Caja): movimientos, jornales, retiros.
+   ============================================================ */
+var FIN={listening:false};
+function sumImp(a){return a.reduce(function(s,x){return s+(Number(x.importe)||0);},0);}
+function ymOf(x){return (x.fecha||'').slice(0,7);}
+function mesNombreFin(ym){ if(!ym)return 'Sin fecha'; var p=ym.split('-'); var M=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']; return (M[(+p[1])-1]||'')+' '+p[0]; }
+function finIngresoMovs(){return cobMovs().filter(function(m){return esIngreso(m.tipo);});}
+function finGastoMovs(){return cobMovs().filter(function(m){var id=String(m.id||'');return !esIngreso(m.tipo)&&id.indexOf('jor_')!==0&&id.indexOf('ret_')!==0;});}
+function setupFinanzas(){
+  if(FIN.listening)return; FIN.listening=true;
+  db.collection('movimientos').onSnapshot(function(s){DASH.movimientos=s.docs.map(function(d){return d.data();});if(currentView==='finanzas')renderFinanzas();},function(){});
+  db.collection('retiros').onSnapshot(function(s){DASH.retiros=s.docs.map(function(d){return d.data();});if(currentView==='finanzas')renderFinanzas();},function(){});
+  db.collection('jornales').onSnapshot(function(s){DASH.jornales=s.docs.map(function(d){return d.data();});if(currentView==='finanzas')renderFinanzas();},function(){});
+}
+function refreshFin(){DASH.loaded=false;loadDash().then(renderFinanzas);}
+function finTotRow(label,val,color,sign){return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line)"><span style="font-size:14px">'+label+'</span><span style="font-weight:700;font-family:\'Space Grotesk\';color:'+color+'">'+(sign?sign+' ':'')+fmtMoney(val)+'</span></div>';}
+function finCat(title,subtotal,color,body){return '<details style="margin-top:2px"><summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-top:1px solid var(--line)"><span style="font-weight:600;font-size:13.5px">'+title+'</span><span style="font-weight:700;font-family:\'Space Grotesk\';color:'+color+'">'+fmtMoney(subtotal)+'</span></summary><div style="padding:2px 0 8px">'+body+'</div></details>';}
+function finFlatBody(items,color){ if(!items.length)return '<div style="font-size:12.5px;color:var(--ink-faint);padding:4px 0 4px 10px">Sin movimientos.</div>'; return items.slice().sort(function(a,b){return (b.fecha||'').localeCompare(a.fecha||'');}).map(function(m){return '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0 5px 10px;font-size:13px"><div style="min-width:0"><div>'+esc(m.concepto||tipoLabel(m.tipo))+'</div><div style="font-size:11px;color:var(--ink-faint)">'+fmtFechaCorta(m.fecha)+(m.obraId?(' · '+esc(obraNombreAny(m.obraId))):'')+'</div></div><div style="font-family:\'Space Grotesk\';color:'+color+';white-space:nowrap">'+fmtMoney(Number(m.importe)||0)+'</div></div>';}).join(''); }
+function finGroupBody(items,field){ if(!items.length)return '<div style="font-size:12.5px;color:var(--ink-faint);padding:4px 0 4px 10px">Sin movimientos.</div>'; var g={}; items.forEach(function(x){var n=(x[field]||'—');g[n]=g[n]||{sum:0,n:0};g[n].sum+=(Number(x.importe)||0);g[n].n++;}); return Object.keys(g).sort().map(function(n){return '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0 5px 10px;font-size:13px"><div style="min-width:0"><div style="font-weight:600">'+esc(n)+'</div><div style="font-size:11px;color:var(--ink-faint)">'+g[n].n+' registro'+(g[n].n===1?'':'s')+'</div></div><div style="font-family:\'Space Grotesk\';white-space:nowrap">'+fmtMoney(g[n].sum)+'</div></div>';}).join(''); }
+function renderFinanzas(){
+  if(!isSocio()){ $('#content').innerHTML='<div class="empty">Solo disponible para administradores.</div>'; return; }
+  var c=$('#content');
+  if(!DASH.loaded){ c.innerHTML='<div class="empty">Cargando…</div>'; loadDash().then(renderFinanzas).catch(function(){c.innerHTML='<div class="empty">No se pudo cargar.</div>';}); return; }
+  var ing=finIngresoMovs(), gas=finGastoMovs(), jor=DASH.jornales||[], ret=DASH.retiros||[];
+  var tIng=sumImp(ing),tGas=sumImp(gas),tJor=sumImp(jor),tRet=sumImp(ret);
+  var neto=tIng-tGas-tJor-tRet;
+  var html='<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn ghost sm" onclick="refreshFin()">↻ Actualizar</button></div>';
+  html+='<div class="card"><div class="card-h">Total general</div>'+
+    finTotRow('Ingresos',tIng,'var(--volt-deep)','+')+
+    finTotRow('Gastos',tGas,'var(--red)','−')+
+    finTotRow('Jornales',tJor,'var(--red)','−')+
+    finTotRow('Retiros de socios',tRet,'var(--red)','−')+
+    '<div style="display:flex;justify-content:space-between;align-items:center;border-top:2px solid var(--line);margin-top:6px;padding-top:11px"><span style="font-weight:700;font-size:15px">Neto</span><span style="font-weight:800;font-family:\'Space Grotesk\';font-size:19px;color:'+(neto>=0?'var(--volt-deep)':'var(--red)')+'">'+fmtMoney(neto)+'</span></div></div>';
+  var ymset={}; [ing,gas,jor,ret].forEach(function(arr){arr.forEach(function(x){var y=ymOf(x);if(y)ymset[y]=1;});});
+  var yms=Object.keys(ymset).sort().reverse();
+  if(!yms.length){ html+='<div class="empty">Todavía no hay movimientos cargados. Se cargan desde la Caja.</div>'; c.innerHTML=html; return; }
+  html+='<div class="card-h" style="margin:18px 2px 4px">Por mes</div>';
+  yms.forEach(function(ym,idx){
+    var mIng=ing.filter(function(x){return ymOf(x)===ym;});
+    var mGas=gas.filter(function(x){return ymOf(x)===ym;});
+    var mJor=jor.filter(function(x){return ymOf(x)===ym;});
+    var mRet=ret.filter(function(x){return ymOf(x)===ym;});
+    var sIng=sumImp(mIng),sGas=sumImp(mGas),sJor=sumImp(mJor),sRet=sumImp(mRet);
+    var mNeto=sIng-sGas-sJor-sRet;
+    html+='<details class="card" style="padding:0"'+(idx===0?' open':'')+'><summary style="cursor:pointer;list-style:none;padding:14px 16px;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:700;font-size:15px">'+mesNombreFin(ym)+'</span><span style="font-weight:700;font-family:\'Space Grotesk\';color:'+(mNeto>=0?'var(--volt-deep)':'var(--red)')+'">'+fmtMoney(mNeto)+'</span></summary><div style="padding:0 16px 10px">'+
+      finCat('Ingresos',sIng,'var(--volt-deep)',finFlatBody(mIng,'var(--volt-deep)'))+
+      finCat('Gastos',sGas,'var(--red)',finFlatBody(mGas,'var(--red)'))+
+      finCat('Jornales (por empleado)',sJor,'var(--red)',finGroupBody(mJor,'trabajador'))+
+      finCat('Retiros (por socio)',sRet,'var(--red)',finGroupBody(mRet,'socio'))+
+    '</div></details>';
+  });
+  html+='<div style="font-size:12px;color:var(--ink-faint);padding:10px 4px">Todo sale de la Caja: ingresos y gastos de los movimientos, jornales y retiros de sus secciones.</div>';
+  c.innerHTML=html;
 }
 
 /* ============================================================
