@@ -601,6 +601,14 @@ function itemDoneN(it){ var c=itemChk(it); return BOCA_ETAPAS.filter(function(e)
 function itemDone(it){ return itemDoneN(it)===BOCA_ETAPAS.length; }
 function itemProg(it){ return itemDoneN(it)/BOCA_ETAPAS.length; }
 function ambProgreso(a){ var its=ambItems(a); if(!its.length)return 0; var s=its.reduce(function(x,it){return x+itemProg(it);},0); return Math.round(s/its.length*100); }
+
+/* ---- Etapas a nivel obra + sectores definidos por el usuario ---- */
+var ETAPAS_OBRA=[{k:'canalizacion',n:'Canalización'},{k:'cableado',n:'Cableado'},{k:'llaves',n:'Llaves'},{k:'artefactos',n:'Tablero y artefactos'},{k:'prueba',n:'Prueba'}];
+var ET_ESTADOS=['Pendiente','En curso','Listo'];
+var SECTORES_PRESET=['Planta baja','Planta alta','Exterior','Cocina','Baños','Dormitorios','Living/Comedor','Lavadero','Cochera','Tablero principal','Circuito tomas','Circuito iluminación'];
+function etProg(e){var t=0;ETAPAS_OBRA.forEach(function(x){t+=((e&&e[x.k])||0);});return Math.round(t/(ETAPAS_OBRA.length*2)*100);}
+function obraAvance(p){var e=p.etapasObra||{};var hasE=ETAPAS_OBRA.some(function(x){return (e[x.k]||0)>0;});if(hasE)return etProg(e);var secs=p.sectores||[];if(secs.length){var t=secs.reduce(function(a,s){return a+etProg(s.etapas);},0);return Math.round(t/secs.length);}var amb=p.ambientes||[];return amb.length?Math.round(amb.reduce(function(a,x){return a+ambProgreso(x);},0)/amb.length):0;}
+function etapaChip(est,label,onclick){est=est||0;var style=est===2?'background:rgba(43,182,115,.15);border:1px solid #2bb673;color:#1f9d57':(est===1?'background:rgba(240,160,32,.16);border:1px solid #f0a020;color:#d4860a':'background:var(--bg);border:1px solid var(--line);color:var(--ink-faint)');var ic=est===2?'●':(est===1?'◐':'○');return '<button onclick="'+onclick+'" style="display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;'+style+'">'+ic+' '+esc(label)+'</button>';}
 function obraBocasTotal(p){ var t={}; (p.ambientes||[]).forEach(function(a){ ambItems(a).forEach(function(it){ t[it.tipo]=(t[it.tipo]||0)+1; }); }); return t; }
 
 function setupObras(){
@@ -622,8 +630,8 @@ function setupObras(){
 }
 
 function obClienteNombre(id){var c=OB.clientes.find(function(x){return x.id==id;});return c?c.nombre:'—';}
-function getProd(oid){ if(!OB.prod[oid])OB.prod[oid]={ambientes:[],tareasObra:{}}; if(!OB.prod[oid].ambientes)OB.prod[oid].ambientes=[]; if(!OB.prod[oid].tareasObra)OB.prod[oid].tareasObra={}; if(!OB.prod[oid].planos)OB.prod[oid].planos=[]; if(!OB.prod[oid].pendientes)OB.prod[oid].pendientes=[]; return OB.prod[oid]; }
-function saveProd(oid){var p=getProd(oid);db.collection('obras_prod').doc(String(oid)).set({ambientes:p.ambientes,tareasObra:p.tareasObra,planos:p.planos,pendientes:p.pendientes},{merge:true}).catch(function(e){toast('Error al guardar: '+e.message);});}
+function getProd(oid){ if(!OB.prod[oid])OB.prod[oid]={ambientes:[],tareasObra:{}}; if(!OB.prod[oid].ambientes)OB.prod[oid].ambientes=[]; if(!OB.prod[oid].tareasObra)OB.prod[oid].tareasObra={}; if(!OB.prod[oid].planos)OB.prod[oid].planos=[]; if(!OB.prod[oid].pendientes)OB.prod[oid].pendientes=[]; if(!OB.prod[oid].sectores)OB.prod[oid].sectores=[]; if(!OB.prod[oid].etapasObra)OB.prod[oid].etapasObra={}; return OB.prod[oid]; }
+function saveProd(oid){var p=getProd(oid);db.collection('obras_prod').doc(String(oid)).set({ambientes:p.ambientes,tareasObra:p.tareasObra,planos:p.planos,pendientes:p.pendientes,sectores:p.sectores,etapasObra:p.etapasObra},{merge:true}).catch(function(e){toast('Error al guardar: '+e.message);});}
 function chkBox(on){return '<span style="width:20px;height:20px;flex-shrink:0;border:2px solid '+(on?'var(--volt)':'var(--line)')+';background:'+(on?'var(--volt)':'transparent')+';border-radius:6px;display:inline-grid;place-items:center">'+(on?'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="var(--volt-ink)" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>':'')+'</span>';}
 function estadoPill(e){var map={pendiente:['Pendiente de confirmar','#fff6e5','#b0760c'],activa:['Activa','#e2faef','#0a7d43'],finalizada:['Finalizada','#eef1f5','#5A657C'],suspendida:['Cancelada','#fdecec','#c0392b']};var m=map[(e||'activa').toLowerCase()]||[e,'#eef1f5','#5A657C'];return '<span style="flex-shrink:0;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:600;background:'+m[1]+';color:'+m[2]+'">'+esc(m[0])+'</span>';}
 
@@ -668,11 +676,12 @@ function renderObrasList(){
   c.innerHTML=html;
 }
 function obraListCard(o){
-  var p=OB.prod[o.id]||{ambientes:[]}; var amb=p.ambientes||[]; var nAmb=amb.length;
-  var prog=nAmb?Math.round(amb.reduce(function(a,x){return a+ambProgreso(x);},0)/nAmb):0;
+  var p=OB.prod[o.id]||{}; var prog=obraAvance(p); var ns=(p.sectores||[]).length;
+  var sub= ns? (ns+' sector'+(ns===1?'':'es')) : 'Sin sectores';
+  var e=p.etapasObra||{}; var etActual=null; for(var i=0;i<ETAPAS_OBRA.length;i++){var st=e[ETAPAS_OBRA[i].k]||0; if(st===1){etActual=ETAPAS_OBRA[i].n;break;} if(st===2)etActual=ETAPAS_OBRA[i].n;}
   return '<div class="card" style="margin:0;cursor:pointer" onclick="openObraDetail(\''+o.id+'\')">'+
     '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:8px"><div style="font-weight:600;font-size:14px;min-width:0">'+esc(o.nombre)+'</div>'+estadoPill(o.estado)+'</div>'+
-    '<div style="font-size:12px;color:var(--ink-faint);margin-bottom:10px">'+nAmb+' ambiente(s)</div>'+
+    '<div style="font-size:12px;color:var(--ink-faint);margin-bottom:10px">'+sub+(etActual?(' · '+esc(etActual)):'')+'</div>'+
     '<div style="height:5px;background:var(--line);border-radius:3px;overflow:hidden"><div style="height:100%;width:'+prog+'%;background:var(--volt)"></div></div>'+
     '<div style="font-size:11px;color:var(--ink-faint);margin-top:5px">'+prog+'% de avance</div></div>';
 }
@@ -683,26 +692,77 @@ function backToObras(){ openObraId=null; renderObras(); }
 function renderObraDetail(){
   var o=OB.obras.find(function(x){return x.id===openObraId;});
   if(!o){ openObraId=null; return renderObrasList(); }
-  var soc=isSocio(), c=$('#content'), p=getProd(o.id), tot=obraBocasTotal(p); var totalB=Object.keys(tot).reduce(function(s,k){return s+(+tot[k]||0);},0);
+  var soc=isSocio(), c=$('#content'), p=getProd(o.id);
   $('#view-title').textContent=o.nombre; $('#view-desc').textContent=obClienteNombre(o.clienteId);
   var html='<div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap">'+
     '<button class="btn ghost sm" onclick="backToObras()">'+ICO.back+' Volver</button>'+estadoPill(o.estado)+
     (soc?'<div style="margin-left:auto;display:flex;gap:6px"><button class="btn-ico" onclick="obraForm(\''+o.id+'\')">'+ICO.edit+'</button><button class="btn-ico danger" onclick="delObra(\''+o.id+'\')">'+ICO.trash+'</button></div>':'')+'</div>';
   if(o.notas)html+='<div class="card" style="border-left:3px solid var(--volt);font-size:13.5px;color:var(--ink-soft)">'+esc(o.notas)+'</div>';
-  html+='<div class="card" style="background:var(--bg)"><div class="card-h">Tareas generales de la obra</div>'+
+  html+=etapasObraCard(o.id,p);
+  html+=sectoresCard(o.id,p,soc);
+  html+=pendientesCard(o.id,p,soc);
+  html+='<div class="card" style="background:var(--bg)"><div class="card-h">Tareas generales</div>'+
     taskRowObra(o.id,'acometida','Acometida',p)+taskRowObra(o.id,'tablero','Armado de tablero',p)+'</div>';
+  html+=planosCard(o.id,p,soc);
+  var _hasAdv=(p.ambientes&&p.ambientes.length)||(p.materiales&&p.materiales.length)||(p.tablero&&p.tablero.resumen);
+  html+='<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--ink-soft);padding:10px 0">🔎 Detalle por bocas y plano'+(_hasAdv?'':' (vacío)')+'</summary><div style="padding-top:6px">'+advancedBlock(o.id,p,soc)+'</div></details>';
+  c.innerHTML=html;
+}
+
+/* ---- Etapas a nivel obra ---- */
+function etapasObraCard(oid,p){
+  var ep=etProg(p.etapasObra);
+  return '<div class="card"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div class="card-h" style="margin:0;flex:1">Etapas de la obra</div><div style="font-size:22px;font-weight:800;font-family:\'Space Grotesk\';color:var(--volt-deep)">'+ep+'%</div></div>'+
+    '<div style="height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-bottom:12px"><div style="height:100%;width:'+ep+'%;background:var(--volt)"></div></div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:7px">'+ETAPAS_OBRA.map(function(x){return etapaChip((p.etapasObra||{})[x.k]||0,x.n,'cycleEtapaObra(\''+oid+'\',\''+x.k+'\')');}).join('')+'</div>'+
+    '<div style="font-size:11px;color:var(--ink-faint);margin-top:10px">Tocá cada etapa para avanzarla: ○ pendiente → ◐ en curso → ● listo</div></div>';
+}
+function cycleEtapaObra(oid,k){var p=getProd(oid);p.etapasObra=p.etapasObra||{};p.etapasObra[k]=((p.etapasObra[k]||0)+1)%3;saveProd(oid);renderObras();}
+
+/* ---- Sectores definidos por el usuario ---- */
+function sectoresCard(oid,p,soc){
+  var secs=p.sectores||[];
+  var rows=secs.length?secs.map(function(s){return sectorRow(oid,s,soc);}).join(''):'<div class="empty" style="padding:8px 0 2px">Todavía no definiste sectores. Creá uno (planta baja, exterior, un circuito…) y marcá su avance. 👇</div>';
+  return '<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px"><div class="card-h" style="margin:0">Sectores'+(secs.length?(' · '+secs.length):'')+'</div>'+(soc?'<button class="btn primary sm" onclick="addSectorMenu(\''+oid+'\')">'+ICO.plus+' Sector</button>':'')+'</div>'+rows+'</div>';
+}
+function sectorRow(oid,s,soc){
+  var sp=etProg(s.etapas);
+  return '<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px">'+
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><div style="font-weight:600;font-size:14.5px;flex:1;min-width:0">'+esc(s.nombre)+'</div><div style="font-size:12px;font-weight:700;font-family:\'Space Grotesk\';color:var(--volt-deep)">'+sp+'%</div>'+
+    (soc?'<button class="btn-ico" onclick="renameSector(\''+oid+'\',\''+s.id+'\')">'+ICO.edit+'</button><button class="btn-ico danger" onclick="delSector(\''+oid+'\',\''+s.id+'\')">'+ICO.trash+'</button>':'')+'</div>'+
+    '<div style="height:4px;background:var(--line);border-radius:3px;overflow:hidden;margin-bottom:10px"><div style="height:100%;width:'+sp+'%;background:var(--volt)"></div></div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">'+ETAPAS_OBRA.map(function(x){return etapaChip((s.etapas||{})[x.k]||0,x.n,'cycleEtapaSector(\''+oid+'\',\''+s.id+'\',\''+x.k+'\')');}).join('')+'</div>'+
+    '<div style="display:flex;align-items:center;gap:7px"><span style="font-size:13px;color:var(--ink-faint);flex-shrink:0">Pendiente:</span><input value="'+esc(s.pend||'')+'" placeholder="Qué falta en este sector…" onchange="setSectorPend(\''+oid+'\',\''+s.id+'\',this.value)" style="flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:13px"></div>'+
+  '</div>';
+}
+function cycleEtapaSector(oid,sid,k){var p=getProd(oid);var s=(p.sectores||[]).find(function(x){return x.id===sid;});if(!s)return;s.etapas=s.etapas||{};s.etapas[k]=((s.etapas[k]||0)+1)%3;saveProd(oid);renderObras();}
+function setSectorPend(oid,sid,v){var p=getProd(oid);var s=(p.sectores||[]).find(function(x){return x.id===sid;});if(!s)return;s.pend=v;saveProd(oid);}
+function addSectorMenu(oid){
+  var opts=SECTORES_PRESET.map(function(n){return '<button class="btn sm" style="margin:3px" onclick="addSector(\''+oid+'\',\''+n.replace(/'/g,"\\'")+'\')">'+n+'</button>';}).join('');
+  modal('<div class="modal-head"><h2>Nuevo sector</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
+    '<div class="modal-body"><div style="font-size:12.5px;color:var(--ink-faint);margin-bottom:10px">Un sector es como vos te organizás: una zona, un ambiente, una planta o un circuito.</div><div style="display:flex;flex-wrap:wrap;gap:2px;margin-bottom:16px">'+opts+'</div>'+
+    '<div class="field"><label>Otro (nombre personalizado)</label><input id="sec-otro" placeholder="Ej: Quincho, Circuito aire, Entrepiso…" onkeydown="if(event.key===\'Enter\'){addSector(\''+oid+'\',this.value)}"></div></div>'+
+    '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cerrar</button><button class="btn primary" onclick="addSector(\''+oid+'\',document.getElementById(\'sec-otro\').value)">Agregar</button></div>');
+  setTimeout(function(){var el=document.getElementById('sec-otro');if(el)el.focus();},50);
+}
+function addSector(oid,nombre){nombre=(nombre||'').trim();if(!nombre)return;var p=getProd(oid);p.sectores=p.sectores||[];var final=nombre,n=2;while(p.sectores.some(function(s){return s.nombre===final;})){final=nombre+' '+n;n++;}p.sectores.push({id:uid(),nombre:final,etapas:{},pend:''});saveProd(oid);closeModal();renderObras();}
+function delSector(oid,sid){if(!confirm('¿Quitar este sector?'))return;var p=getProd(oid);p.sectores=(p.sectores||[]).filter(function(s){return s.id!==sid;});saveProd(oid);renderObras();}
+function renameSector(oid,sid){var p=getProd(oid);var s=(p.sectores||[]).find(function(x){return x.id===sid;});if(!s)return;var nn=prompt('Nombre del sector:',s.nombre);if(nn===null)return;var v=nn.trim();if(!v)return;s.nombre=v;saveProd(oid);renderObras();}
+
+/* ---- Bloque avanzado: bocas por ambiente + plano (colapsado) ---- */
+function advancedBlock(oid,p,soc){
+  var tot=obraBocasTotal(p); var totalB=Object.keys(tot).reduce(function(s,k){return s+(+tot[k]||0);},0);
   var _cells=PLANO_TIPOS.filter(function(t){return tot[t.k];}).map(function(t){return '<div style="min-width:74px"><div style="font-size:20px;font-weight:800;font-family:\'Space Grotesk\'">'+(tot[t.k]||0)+'</div><div style="font-size:11px;color:var(--ink-faint);display:flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:'+t.c+'"></span>'+esc(t.n)+'</div></div>';}).join('');
-  html+='<div class="card"><div class="card-h">Total de bocas · '+totalB+'</div>'+(totalB?('<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">'+_cells+'</div>'):'<div style="color:var(--ink-faint);font-size:13px">Todavía no hay bocas. Agregalas en cada ambiente o desde el plano.</div>')+'</div>';
-  html+=planoBocasCard(o.id,soc);
+  var html='<div class="card"><div class="card-h">Total de bocas · '+totalB+'</div>'+(totalB?('<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">'+_cells+'</div>'):'<div style="color:var(--ink-faint);font-size:13px">Sin bocas. Es opcional: podés contar con bocas y plano si querés el detalle fino.</div>')+'</div>';
+  html+=planoBocasCard(oid,soc);
   if(p.materiales&&p.materiales.length){ html+='<div class="card"><div class="card-h">Materiales necesarios · del presupuesto</div>'+p.materiales.map(function(m){return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span>'+esc(m.nombre)+'</span><span style="font-family:\'Space Grotesk\';font-weight:700">'+m.cant+' '+esc(m.unidad||'')+'</span></div>';}).join('')+'</div>'; }
   if(p.tablero&&p.tablero.resumen){ var _tb=p.tablero,_r=_tb.resumen; html+='<div class="card"><div class="card-h">Tablero eléctrico · del presupuesto</div>'+
     '<div style="font-size:13.5px;color:var(--ink-soft);margin-bottom:6px"><strong style="color:var(--ink)">'+esc(_r.recomendado||'—')+'</strong> · '+(_r.modulos||0)+' módulos · '+(_r.libres||0)+' libres · '+(_r.termicas||0)+' térmica(s) · '+(_r.diferenciales||0)+' diferencial(es)</div>'+
     (_tb.items||[]).map(function(m){return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span>'+esc(m.nombre)+'</span><span style="font-family:\'Space Grotesk\';font-weight:700">'+m.cant+' '+esc(m.unidad||'')+'</span></div>';}).join('')+'</div>'; }
-  html+=planosCard(o.id,p,soc)+pendientesCard(o.id,p,soc);
-  if(!p.ambientes.length)html+='<div class="empty">Todavía no cargaste ambientes.'+(soc?' Sumá el primero 👇':'')+'</div>';
-  else html+=p.ambientes.map(function(a){return ambienteCardHub(o.id,a,soc);}).join('');
-  if(soc)html+='<button class="btn primary" style="margin-top:12px" onclick="addAmbienteMenu(\''+o.id+'\')">'+ICO.plus+' Agregar ambiente</button>';
-  c.innerHTML=html;
+  if(!(p.ambientes||[]).length)html+='<div class="empty">Sin ambientes cargados.</div>';
+  else html+=p.ambientes.map(function(a){return ambienteCardHub(oid,a,soc);}).join('');
+  if(soc)html+='<button class="btn primary" style="margin-top:12px" onclick="addAmbienteMenu(\''+oid+'\')">'+ICO.plus+' Agregar ambiente</button>';
+  return html;
 }
 
 function taskRowObra(oid,k,label,p){var on=!!(p.tareasObra&&p.tareasObra[k]);return '<div style="display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer" onclick="toggleTareaObra(\''+oid+'\',\''+k+'\')">'+chkBox(on)+'<span style="font-size:14px;'+(on?'color:var(--ink-faint);text-decoration:line-through':'')+'">'+label+'</span></div>';}
@@ -1155,18 +1215,20 @@ function waObrasBuild(){
   if(!obras.length) return header+'\n\nNo hay obras activas en este momento.\n\n⚡ _Grupo Voltum_';
   var body=obras.map(function(o){
     var p=(OB.prod&&OB.prod[o.id])||(DASH.prod&&DASH.prod[o.id])||{};
-    var pend=p.pendientes||[];
-    var abiertas=pend.filter(function(x){return !x.hecha;});
-    var hechas=pend.length-abiertas.length;
     var cli=cliNombreAny(o.clienteId);
     var line='🏗️ *'+o.nombre+'*'+(cli?(' — '+cli):'');
-    if(o.etapa) line+='\n📍 Etapa: '+o.etapa;
-    if(!pend.length){ line+='\n   ▸ _Sin tareas pendientes cargadas_'; }
-    else if(!abiertas.length){ line+='\n   ✅ ¡Todo al día! ('+hechas+'/'+pend.length+' hechas)'; }
-    else {
-      line+='\n   📋 Pendientes ('+abiertas.length+(hechas?(' · '+hechas+' ya hechas'):'')+'):';
-      line+='\n'+abiertas.map(function(it){return '      ▸ '+it.txt;}).join('\n');
-    }
+    line+='\n📊 Avance: '+obraAvance(p)+'%';
+    var e=p.etapasObra||{}; var hayEt=ETAPAS_OBRA.some(function(x){return (e[x.k]||0)>0;});
+    if(hayEt){ line+='\n⚙️ '+ETAPAS_OBRA.map(function(x){var st=e[x.k]||0;return (st===2?'✅':(st===1?'🔸':'⬜'))+' '+x.n;}).join('  '); }
+    var secs=p.sectores||[];
+    secs.forEach(function(s){
+      var sp=etProg(s.etapas); var falta=(s.pend||'').trim();
+      if(sp>=100 && !falta) return;
+      line+='\n   📍 '+s.nombre+' ('+sp+'%)'+(falta?(' — '+falta):'');
+    });
+    var pend=(p.pendientes||[]).filter(function(x){return !x.hecha;});
+    if(pend.length){ line+='\n   📋 Pendientes:'; line+='\n'+pend.map(function(it){return '      ▸ '+it.txt;}).join('\n'); }
+    if(!hayEt && !secs.length && !pend.length){ line+='\n   ▸ _Sin datos cargados todavía_'; }
     return line;
   }).join('\n\n');
   return header+'\n\n'+body+'\n\n⚡ _Grupo Voltum_';
