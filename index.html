@@ -10,21 +10,22 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Sora:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   :root{
-    --volt:#12E56B; --volt-deep:#0EC65B; --volt-ink:#04331b;
-    --panel:#0C0C0C; --panel-line:#242424;
+    --volt:#05D398; --volt-deep:#04BC88; --volt-ink:#042A20;
+    --blue:#1E4CE0; --blue-soft:#ECF0FE;
+    --panel:#000000; --panel-line:#1C1C1C;
     --bg:#C6CCD6; --card:#FFFFFF;
-    --ink:#1A1F2E; --ink-soft:#54607A; --ink-faint:#7E889C;
-    --line:#D7DCE6; --info:#3B82F6; --red:#E5484D; --amber:#E8890C;
+    --ink:#141A26; --ink-soft:#54607A; --ink-faint:#7E889C;
+    --line:#D7DCE6; --info:#1E4CE0; --red:#E5484D; --amber:#E8890C;
     --radius:14px;
   }
   *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:'Sora',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;font-size:15px;line-height:1.5;min-height:100vh;
+  body{font-family:'Manrope',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;font-size:15px;line-height:1.5;min-height:100vh;
     background:
-      radial-gradient(900px 520px at 10% -8%, rgba(18,229,107,.13), transparent 60%),
-      radial-gradient(820px 520px at 102% 6%, rgba(59,130,246,.11), transparent 55%),
+      radial-gradient(900px 520px at 8% -8%, rgba(5,211,152,.16), transparent 60%),
+      radial-gradient(820px 520px at 104% 4%, rgba(30,76,224,.14), transparent 55%),
       linear-gradient(158deg,#BEC4CF 0%,#A6AEBC 100%);
     background-attachment:fixed}
   #app{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -34,7 +35,7 @@
   .hidden{display:none !important}
 
   /* ---------- LOGIN / BOOTSTRAP ---------- */
-  #gate{position:fixed;inset:0;background:radial-gradient(1200px 600px at 50% -10%,#15321f 0%,#0C0C0C 55%);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+  #gate{position:fixed;inset:0;background:radial-gradient(1100px 600px at 20% -10%,rgba(5,211,152,.18) 0%,#000 48%),radial-gradient(900px 600px at 100% 110%,rgba(30,76,224,.22) 0%,transparent 50%),#000;display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
   .gate-box{width:100%;max-width:380px;background:#121212;border:1px solid var(--panel-line);border-radius:18px;padding:30px 26px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
   .gate-logo{display:flex;align-items:center;gap:12px;margin-bottom:6px}
   .bolt{width:42px;height:42px;border-radius:11px;background:var(--volt);display:grid;place-items:center;color:var(--volt-ink);font-weight:800;font-size:22px;font-family:'Space Grotesk'}
@@ -83,8 +84,10 @@
   .card-h{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--ink-faint);margin-bottom:12px}
   .btn{padding:9px 16px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.6);color:var(--ink);font-size:14.5px;cursor:pointer;transition:.15s ease;font-weight:500}
   .btn:hover{background:#fff;transform:translateY(-1px);box-shadow:0 4px 14px rgba(30,41,70,.1)}
-  .btn.primary{background:var(--volt);color:var(--volt-ink);border-color:var(--volt);font-weight:600;box-shadow:0 2px 10px rgba(18,229,107,.3)}
-  .btn.primary:hover{background:var(--volt-deep);box-shadow:0 6px 18px rgba(18,229,107,.4)}
+  .btn.primary{background:var(--volt);color:var(--volt-ink);border-color:var(--volt);font-weight:700;box-shadow:0 2px 10px rgba(5,211,152,.35)}
+  .btn.primary:hover{background:var(--volt-deep);box-shadow:0 6px 18px rgba(5,211,152,.45)}
+  .btn.blue{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:700;box-shadow:0 2px 10px rgba(30,76,224,.3)}
+  .btn.blue:hover{background:#1A41C2;box-shadow:0 6px 18px rgba(30,76,224,.42)}
   .btn.ghost{background:transparent;border-color:transparent;color:var(--ink-soft);box-shadow:none}
   .btn.ghost:hover{background:rgba(255,255,255,.6);color:var(--ink);box-shadow:none;transform:none}
   .btn.sm{padding:5px 11px;font-size:13.5px}
@@ -855,7 +858,7 @@ function obClienteNombre(id){var c=OB.clientes.find(function(x){return x.id==id;
 function getProd(oid){ if(!OB.prod[oid])OB.prod[oid]={ambientes:[],tareasObra:{}}; if(!OB.prod[oid].ambientes)OB.prod[oid].ambientes=[]; if(!OB.prod[oid].tareasObra)OB.prod[oid].tareasObra={}; if(!OB.prod[oid].planos)OB.prod[oid].planos=[]; if(!OB.prod[oid].pendientes)OB.prod[oid].pendientes=[]; if(!OB.prod[oid].sectores)OB.prod[oid].sectores=[]; if(!OB.prod[oid].etapasObra)OB.prod[oid].etapasObra={}; return OB.prod[oid]; }
 function saveProd(oid){var p=getProd(oid);db.collection('obras_prod').doc(String(oid)).set({ambientes:p.ambientes,tareasObra:p.tareasObra,planos:p.planos,pendientes:p.pendientes,sectores:p.sectores,etapasObra:p.etapasObra},{merge:true}).catch(function(e){toast('Error al guardar: '+e.message);});}
 function chkBox(on){return '<span style="width:20px;height:20px;flex-shrink:0;border:2px solid '+(on?'var(--volt)':'var(--line)')+';background:'+(on?'var(--volt)':'transparent')+';border-radius:6px;display:inline-grid;place-items:center">'+(on?'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="var(--volt-ink)" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>':'')+'</span>';}
-function estadoPill(e){var map={pendiente:['Pendiente de confirmar','#fff6e5','#b0760c'],activa:['Activa','#e2faef','#0a7d43'],finalizada:['Finalizada','#eef1f5','#5A657C'],suspendida:['Cancelada','#fdecec','#c0392b']};var m=map[(e||'activa').toLowerCase()]||[e,'#eef1f5','#5A657C'];return '<span style="flex-shrink:0;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:600;background:'+m[1]+';color:'+m[2]+'">'+esc(m[0])+'</span>';}
+function estadoPill(e){var map={pendiente:['Pendiente de confirmar','#fff6e5','#b0760c'],activa:['Activa','#dff8ef','#05795a'],finalizada:['Finalizada','#eef1f5','#5A657C'],suspendida:['Cancelada','#fdecec','#c0392b']};var m=map[(e||'activa').toLowerCase()]||[e,'#eef1f5','#5A657C'];return '<span style="flex-shrink:0;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:600;background:'+m[1]+';color:'+m[2]+'">'+esc(m[0])+'</span>';}
 
 function userNombre(uid){var u=(typeof USUARIOS!=='undefined'?USUARIOS:[]).find(function(x){return x.id===uid;});return u?u.nombre:'—';}
 function fmtFechaCorta(f){if(!f)return '';var p=f.split('-');var m=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];return p[2]+' '+m[(+p[1]-1)];}
