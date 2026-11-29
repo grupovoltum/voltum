@@ -945,17 +945,17 @@ function setupObras(){
   }
 }
 function obraFinanzasCard(o){
-  var presup=presupDe(o), gastado=gastadoDe(o.id), result=cobradoDe(o.id)-gastado;
-  var ms=movsDe(o.id);
-  var rows=ms.length?ms.map(function(m){var pos=esIngreso(m.tipo);return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0 8px 10px;border-top:1px solid var(--line)"><div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:600">'+esc(m.concepto||tipoLabel(m.tipo))+'</div><div style="font-size:11.5px;color:var(--ink-faint)">'+fmtFechaCorta(m.fecha)+' · '+esc(tipoLabel(m.tipo))+'</div></div><div style="font-weight:700;font-family:\'Space Grotesk\';white-space:nowrap;color:'+(pos?'var(--volt-deep)':'var(--red)')+'">'+(pos?'+ ':'− ')+fmtMoney(Math.abs(Number(m.importe)||0))+'</div></div>';}).join(''):'<div class="empty" style="padding:6px 0 2px 10px">Sin movimientos. Los gastos y jornales se cargan desde la Caja.</div>';
+  var presup=presupDe(o), cobrado=cobradoDe(o.id), falta=presup-cobrado;
+  var ms=movsDe(o.id).filter(function(m){return esIngreso(m.tipo);});
+  var rows=ms.length?ms.map(function(m){return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0 8px 10px;border-top:1px solid var(--line)"><div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:600">'+esc(m.concepto||tipoLabel(m.tipo))+'</div><div style="font-size:11.5px;color:var(--ink-faint)">'+fmtFechaCorta(m.fecha)+' · '+esc(tipoLabel(m.tipo))+'</div></div><div style="font-weight:700;font-family:\'Space Grotesk\';white-space:nowrap;color:var(--volt-deep)">+ '+fmtMoney(Math.abs(Number(m.importe)||0))+'</div></div>';}).join(''):'<div class="empty" style="padding:6px 0 2px 10px">Todavía no registraste cobros en esta obra.</div>';
   return '<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><div class="card-h" style="margin:0">Plata de la obra</div><button class="btn primary sm" onclick="cobroModal(\''+o.id+'\')">'+ICO.plus+' Cobro</button></div>'+
     '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">'+
       cobMetric('Presupuestado',fmtMoney(presup),'var(--ink)')+
-      cobMetric('Gastos',fmtMoney(gastado),'var(--red)')+
-      cobMetric('Resultado',fmtMoney(result),result>=0?'var(--volt-deep)':'var(--red)')+
+      cobMetric('Cobrado',fmtMoney(cobrado),'var(--volt-deep)')+
+      cobMetric('Falta cobrar',fmtMoney(falta),falta>0?'var(--amber)':'var(--volt-deep)')+
     '</div>'+
     '<div style="margin-top:10px"><button class="btn ghost sm" onclick="ajustarPresup(\''+o.id+'\')">Ajustar presupuestado</button></div>'+
-    '<details style="margin-top:8px"><summary style="cursor:pointer;list-style:none;font-size:13px;font-weight:600;color:var(--ink-soft);padding:8px 0;border-top:1px solid var(--line)">Cuenta corriente · '+ms.length+'</summary><div style="padding-top:2px">'+rows+'</div></details>'+
+    '<details style="margin-top:8px"><summary style="cursor:pointer;list-style:none;font-size:13px;font-weight:600;color:var(--ink-soft);padding:8px 0;border-top:1px solid var(--line)">Cobros · '+ms.length+'</summary><div style="padding-top:2px">'+rows+'</div></details>'+
   '</div>';
 }
 
