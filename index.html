@@ -99,6 +99,7 @@
   .btn-ico:hover{background:rgba(255,255,255,.7);color:var(--ink)}
   .btn-ico.danger:hover{color:var(--red)}
   .btn-ico svg{width:17px;height:17px}
+  .btn svg{width:15px;height:15px;vertical-align:-2px}
 
   .field{margin-bottom:12px}
   .field label{display:block;font-size:13px;color:var(--ink-soft);margin-bottom:5px}
@@ -335,13 +336,15 @@ var ICO={
   x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>',
   cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
   cobranzas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>',
-  finanzas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="7"/><rect x="12" y="7" width="3" height="11"/><rect x="17" y="4" width="3" height="14"/></svg>'
+  finanzas:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="11" width="3" height="7"/><rect x="12" y="7" width="3" height="11"/><rect x="17" y="4" width="3" height="14"/></svg>',
+  cuaderno:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4a2 2 0 0 1 2-2h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2z"/><path d="M4 7h3M4 12h3M4 17h3M11 8h5M11 12h5"/></svg>'
 };
 
 /* ---------- MÓDULOS y permisos por rol ---------- */
 var MODULOS={
   inicio:{label:'Inicio',ico:'home',title:'',desc:'',roles:['socio','colaborador']},
   obras:{label:'Obras',ico:'obras',title:'Obras',desc:'Obras en curso, ambientes y producción',roles:['socio','colaborador']},
+  cuaderno:{label:'Cuaderno',ico:'cuaderno',title:'Cuaderno',desc:'Notas y recordatorios del equipo',roles:['socio','colaborador']},
   finanzas:{label:'Finanzas',ico:'finanzas',title:'Finanzas',desc:'Ingresos, gastos, jornales y retiros por mes',roles:['socio']},
   calendario:{label:'Calendario',ico:'cal',title:'Calendario',desc:'Agenda semanal del equipo',roles:['socio']},
   presupuestador:{label:'Presupuestador',ico:'presu',title:'Presupuestador',desc:'Generá presupuestos de mano de obra',roles:['socio']},
@@ -448,6 +451,7 @@ function go(mod){
   if(mod==='inicio') renderInicio();
   else if(mod==='obras'){ openObraId=null; setupObras(); renderObras(); }
   else if(mod==='finanzas'){ setupFinanzas(); renderFinanzas(); }
+  else if(mod==='cuaderno'){ setupNotas(); renderNotas(); }
   else if(mod==='calendario') renderCalendario();
   else if(mod==='empleados') renderEmpleados();
   else renderSoon(mod);
@@ -456,7 +460,7 @@ function go(mod){
 /* ============================================================
    MÓDULO INICIO (dashboard, según rol)
    ============================================================ */
-var DASH={obras:[],clientes:[],presupuestos:[],movimientos:[],retiros:[],jornales:[],prod:{},loaded:false};
+var DASH={obras:[],clientes:[],presupuestos:[],movimientos:[],retiros:[],jornales:[],notas:[],prod:{},loaded:false};
 var INGRESOS_DASH=['cobro','ingreso','deposito'];
 function fmtMoney(n){return '$ '+(Number(n)||0).toLocaleString('es-AR');}
 function dashClienteNombre(id){var c=DASH.clientes.find(function(x){return x.id==id;});return c?c.nombre:'—';}
@@ -479,16 +483,17 @@ function rangoSemana(){
 }
 
 async function loadDash(){
-  var tasks=[ db.collection('obras').get(), db.collection('clientes').get(), db.collection('obras_prod').get() ];
+  var tasks=[ db.collection('obras').get(), db.collection('clientes').get(), db.collection('obras_prod').get(), db.collection('notas').get() ];
   if(isSocio()){ tasks.push(db.collection('presupuestos').get()); tasks.push(db.collection('movimientos').get()); tasks.push(db.collection('retiros').get()); tasks.push(db.collection('jornales').get()); }
   var res=await Promise.all(tasks);
   DASH.obras=res[0].docs.map(function(d){return d.data();});
   DASH.clientes=res[1].docs.map(function(d){return d.data();});
   DASH.prod={}; res[2].docs.forEach(function(d){DASH.prod[d.id]=d.data();});
-  DASH.presupuestos=(isSocio()&&res[3])?res[3].docs.map(function(d){return d.data();}):[];
-  DASH.movimientos=(isSocio()&&res[4])?res[4].docs.map(function(d){return d.data();}):[];
-  DASH.retiros=(isSocio()&&res[5])?res[5].docs.map(function(d){return d.data();}):[];
-  DASH.jornales=(isSocio()&&res[6])?res[6].docs.map(function(d){return d.data();}):[];
+  DASH.notas=res[3]?res[3].docs.map(function(d){return d.data();}):[];
+  DASH.presupuestos=(isSocio()&&res[4])?res[4].docs.map(function(d){return d.data();}):[];
+  DASH.movimientos=(isSocio()&&res[5])?res[5].docs.map(function(d){return d.data();}):[];
+  DASH.retiros=(isSocio()&&res[6])?res[6].docs.map(function(d){return d.data();}):[];
+  DASH.jornales=(isSocio()&&res[7])?res[7].docs.map(function(d){return d.data();}):[];
   DASH.loaded=true;
 }
 
@@ -501,6 +506,7 @@ async function renderInicio(){
     c.innerHTML='<div class="empty">Cargando tu panel…</div>';
     try{ await loadDash(); }catch(e){ c.innerHTML='<div class="empty">No se pudo cargar el panel. Recargá la página.</div>'; return; }
   }
+  setupNotas();
   if(isSocio()) renderInicioSocio(c); else renderInicioColab(c);
 }
 function refreshDash(){ DASH.loaded=false; renderInicio(); }
@@ -572,6 +578,7 @@ function renderInicioSocio(c){
   var obrasPend=obras.filter(function(o){return (o.estado||'').toLowerCase()==='pendiente';});
   var pend=DASH.presupuestos.filter(function(p){return p.estado==='pendiente';});
   var html='<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn ghost sm" onclick="refreshDash()">↻ Actualizar</button></div>';
+  html+=notasDashCard();
   var _sem=tareasSemana(null);
   var _semc=_sem.length?_sem.map(function(t){var em=empById(t.empleadoId);return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)'+(t.hecha?';opacity:.55':'')+'"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px'+(t.hecha?';text-decoration:line-through':'')+'">'+esc(t.descripcion||'')+'</div><div style="font-size:12px;color:var(--ink-faint)">'+esc(obraNombreAny(t.obraId))+' · '+esc(em?em.nombre:'—')+'</div></div><div style="font-size:12px;color:var(--volt-deep);font-weight:600;white-space:nowrap">'+fmtFechaCorta(t.fecha)+'</div></div>';}).join(''):'<div style="color:var(--ink-soft);font-size:13.5px">No hay trabajo programado para esta semana todavía.</div>';
   html+=semanaBlock(_semc,'Agenda de esta semana');
@@ -585,7 +592,7 @@ function renderInicioSocio(c){
 function renderInicioColab(c){
   var activas=DASH.obras.filter(obraActiva);
   var html='<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn ghost sm" onclick="refreshDash()">\u21bb Actualizar</button></div>';
-
+  html+=notasDashCard();
   var _mias=tareasSemana(CURRENT_USER.id);
   var _cont=_mias.length?_mias.map(function(t){return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);cursor:pointer" onclick="toggleTarea(\''+t.id+'\')"><div style="flex-shrink:0">'+chkBox(!!t.hecha)+'</div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px;'+(t.hecha?'color:var(--ink-faint);text-decoration:line-through':'')+'">'+esc(t.descripcion||'')+'</div><div style="font-size:12px;color:var(--ink-faint)">'+esc(obraNombreAny(t.obraId))+(t.ambiente?(' · '+esc(t.ambiente)):'')+'</div></div><div style="font-size:12px;color:var(--volt-deep);font-weight:600;white-space:nowrap">'+fmtFechaCorta(t.fecha)+'</div></div>';}).join(''):'<div style="color:var(--ink-soft);font-size:13.5px">No tenés tareas asignadas para esta semana.</div>';
   html+=semanaBlock(_cont);
@@ -598,6 +605,102 @@ function renderInicioColab(c){
   html+='<button class="btn primary" onclick="go(\'obras\')">Ir a Obras</button>';
   c.innerHTML=html;
 }
+
+/* ============================================================
+   MÓDULO CUADERNO · notas compartidas con recordatorios
+   Colección 'notas': {id,texto,importante,recordar(YYYY-MM-DD),hecha,autor,autorNombre,creado}
+   ============================================================ */
+var NOT={listening:false};
+function getNotas(){return DASH.notas||[];}
+function hoyISO(){return new Date().toISOString().slice(0,10);}
+function notaVence(n){return !!n.recordar && n.recordar<=hoyISO();}
+function notaRelevante(n){return !n.hecha && (n.importante || notaVence(n));}
+function fmtFechaRec(iso){ if(!iso)return ''; var p=iso.split('-'); return p[2]+'/'+p[1]; }
+function setupNotas(){
+  if(NOT.listening)return; NOT.listening=true;
+  db.collection('notas').onSnapshot(function(s){
+    DASH.notas=s.docs.map(function(d){return d.data();});
+    if(currentView==='cuaderno')renderNotas();
+    else if(currentView==='inicio'&&DASH.loaded)renderInicio();
+  },function(){});
+}
+function notasDashCard(){
+  var rel=getNotas().filter(notaRelevante).sort(function(a,b){
+    var av=notaVence(a)?0:1, bv=notaVence(b)?0:1; if(av!==bv)return av-bv;
+    return (a.recordar||'zzzz').localeCompare(b.recordar||'zzzz');
+  });
+  if(!rel.length)return '';
+  var rows=rel.slice(0,6).map(function(n){
+    var venc=notaVence(n);
+    var tag=venc?('<span style="font-size:11px;font-weight:700;color:var(--red);white-space:nowrap">⏰ '+(n.recordar===hoyISO()?'Hoy':('Vencida '+fmtFechaRec(n.recordar)))+'</span>'):(n.importante?'<span style="font-size:14px">⭐</span>':'');
+    return '<div onclick="go(\'cuaderno\')" style="display:flex;align-items:flex-start;gap:9px;padding:9px 0;border-top:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0;font-size:14px;line-height:1.4;white-space:pre-wrap">'+esc(n.texto)+'</div>'+tag+'</div>';
+  }).join('');
+  var extra=rel.length>6?('<div style="font-size:12px;color:var(--ink-faint);padding-top:8px">+'+(rel.length-6)+' más en el Cuaderno</div>'):'';
+  return '<div class="card" style="border-left:3px solid var(--amber)"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:2px"><div class="card-h" style="margin:0;color:var(--amber)">📌 Para tener en cuenta</div><button class="btn ghost sm" onclick="go(\'cuaderno\')">Ver cuaderno</button></div>'+rows+extra+'</div>';
+}
+function renderNotas(){
+  var c=$('#content');
+  if(!DASH.loaded){ c.innerHTML='<div class="empty">Cargando…</div>'; loadDash().then(renderNotas).catch(function(){c.innerHTML='<div class="empty">No se pudo cargar.</div>';}); return; }
+  var notas=getNotas().slice();
+  var pend=notas.filter(function(n){return !n.hecha;});
+  var hechas=notas.filter(function(n){return n.hecha;});
+  pend.sort(function(a,b){
+    var ar=notaRelevante(a)?0:1, br=notaRelevante(b)?0:1; if(ar!==br)return ar-br;
+    if((a.recordar||'')!==(b.recordar||'')) return (a.recordar||'zzzz').localeCompare(b.recordar||'zzzz');
+    return (b.creado||'').localeCompare(a.creado||'');
+  });
+  hechas.sort(function(a,b){return (b.creado||'').localeCompare(a.creado||'');});
+  var html='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><button class="btn ghost sm" onclick="refreshNotas()">↻ Actualizar</button><button class="btn primary sm" onclick="notaModal()">'+ICO.plus+' Nueva nota</button></div>';
+  if(!pend.length && !hechas.length){ html+='<div class="empty">Tu cuaderno está vacío. Anotá lo que no te querés olvidar 📝</div>'; c.innerHTML=html; return; }
+  html+= pend.length? pend.map(notaRow).join('') : '<div class="empty" style="padding:10px">No hay notas pendientes ✅</div>';
+  if(hechas.length){
+    html+='<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600;font-size:13px;color:var(--ink-soft);padding:10px 2px;list-style:none">▸ Hechas · '+hechas.length+'</summary><div style="padding-top:6px">'+hechas.map(notaRow).join('')+'</div></details>';
+  }
+  c.innerHTML=html;
+}
+function notaRow(n){
+  var venc=notaVence(n)&&!n.hecha;
+  var border=n.hecha?'var(--line)':(venc?'var(--red)':(n.importante?'var(--amber)':'rgba(255,255,255,.5)'));
+  var rec=n.recordar?('<span style="font-size:12px;font-weight:600;color:'+(venc?'var(--red)':'var(--ink-faint)')+';white-space:nowrap">⏰ '+fmtFechaRec(n.recordar)+'</span>'):'';
+  return '<div class="card" style="border-left:3px solid '+border+(n.hecha?';opacity:.6':'')+'">'+
+    '<div style="display:flex;align-items:flex-start;gap:10px">'+
+      '<div onclick="toggleNotaHecha(\''+n.id+'\')" style="cursor:pointer;flex-shrink:0;margin-top:2px">'+chkBox(!!n.hecha)+'</div>'+
+      '<div style="flex:1;min-width:0"><div style="font-size:14.5px;line-height:1.45;white-space:pre-wrap'+(n.hecha?';text-decoration:line-through;color:var(--ink-faint)':'')+'">'+esc(n.texto)+'</div>'+
+        '<div style="display:flex;align-items:center;gap:10px;margin-top:7px;flex-wrap:wrap">'+rec+
+        (n.autorNombre?'<span style="font-size:11.5px;color:var(--ink-faint)">'+esc(n.autorNombre)+'</span>':'')+'</div></div>'+
+      '<div style="display:flex;gap:2px;flex-shrink:0">'+
+        '<button class="btn-ico" title="Importante" onclick="toggleNotaImportante(\''+n.id+'\')" style="font-size:16px;color:'+(n.importante?'var(--amber)':'var(--ink-faint)')+'">'+(n.importante?'★':'☆')+'</button>'+
+        '<button class="btn-ico" onclick="notaModal(\''+n.id+'\')">'+ICO.edit+'</button>'+
+        '<button class="btn-ico danger" onclick="delNota(\''+n.id+'\')">'+ICO.trash+'</button>'+
+      '</div></div></div>';
+}
+function refreshNotas(){ DASH.loaded=false; loadDash().then(renderNotas); }
+function notaModal(id){
+  var n=id?getNotas().find(function(x){return x.id===id;}):null;
+  modal('<div class="modal-head"><h2>'+(n?'Editar nota':'Nueva nota')+'</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
+    '<div class="modal-body">'+
+      '<div class="field"><label>Nota</label><textarea id="nota-txt" rows="4" placeholder="Qué anotar…" style="width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px;font-family:inherit;resize:vertical">'+(n?esc(n.texto):'')+'</textarea></div>'+
+      '<div class="field"><label>Recordatorio (opcional)</label><input id="nota-rec" type="date" value="'+(n&&n.recordar?n.recordar:'')+'"></div>'+
+      '<label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:14px;margin-top:4px"><input type="checkbox" id="nota-imp" '+(n&&n.importante?'checked':'')+' style="width:17px;height:17px"> Marcar como importante ⭐</label>'+
+    '</div>'+
+    '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="guardarNota('+(n?'\''+n.id+'\'':'')+')">Guardar</button></div>');
+  setTimeout(function(){var e=document.getElementById('nota-txt');if(e)e.focus();},50);
+}
+function guardarNota(id){
+  var txt=(document.getElementById('nota-txt').value||'').trim();
+  if(!txt){alert('Escribí algo en la nota.');return;}
+  var rec=document.getElementById('nota-rec').value||'';
+  var imp=document.getElementById('nota-imp').checked;
+  var existing=id?getNotas().find(function(x){return x.id===id;}):null;
+  var nid=id||('nota_'+uid());
+  var data={ id:nid, texto:txt, recordar:rec, importante:imp, hecha:existing?!!existing.hecha:false,
+    autor:(existing&&existing.autor)||CURRENT_USER.id||'', autorNombre:(existing&&existing.autorNombre)||CURRENT_USER.nombre||'', creado:(existing&&existing.creado)||new Date().toISOString() };
+  db.collection('notas').doc(nid).set(data).then(function(){toast(id?'Nota actualizada':'Nota guardada');}).catch(function(e){alert('Error: '+e.message);});
+  closeModal();
+}
+function toggleNotaHecha(id){var n=getNotas().find(function(x){return x.id===id;});if(!n)return;db.collection('notas').doc(id).set({hecha:!n.hecha},{merge:true});}
+function toggleNotaImportante(id){var n=getNotas().find(function(x){return x.id===id;});if(!n)return;db.collection('notas').doc(id).set({importante:!n.importante},{merge:true});}
+function delNota(id){if(!confirm('¿Borrar esta nota?'))return;db.collection('notas').doc(id).delete().then(function(){toast('Nota borrada');});}
 
 /* ============================================================
    MÓDULO COBRANZAS · plata por obra (sincronizado con Caja)
