@@ -1025,7 +1025,7 @@ function renderObraDetail(){
   var soc=isSocio(), c=$('#content'), p=getProd(o.id);
   $('#view-title').textContent=o.nombre; $('#view-desc').textContent=obClienteNombre(o.clienteId);
   var html='<div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap">'+
-    '<button class="btn ghost sm" onclick="backToObras()">'+ICO.back+' Volver</button>'+estadoPill(o.estado)+
+    '<button class="btn ghost sm" onclick="backToObras()">'+ICO.back+' Volver</button>'+estadoPill(o.estado)+'<button class="btn sm" onclick="fichaObra(\''+o.id+'\')">🖨️ Ficha</button>'+
     (soc?'<div style="margin-left:auto;display:flex;gap:6px"><button class="btn-ico" onclick="obraForm(\''+o.id+'\')">'+ICO.edit+'</button><button class="btn-ico danger" onclick="delObra(\''+o.id+'\')">'+ICO.trash+'</button></div>':'')+'</div>';
   if(o.notas)html+='<div class="card" style="border-left:3px solid var(--volt);font-size:13.5px;color:var(--ink-soft)">'+esc(o.notas)+'</div>';
   html+=etapasObraCard(o.id,p);
@@ -1120,9 +1120,13 @@ function ambienteCardHub(oid,a,soc){
     return '<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:7px;margin-bottom:2px"><span style="width:9px;height:9px;border-radius:50%;background:'+t.c+'"></span><span style="font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--ink-faint);flex:1">'+esc(t.n)+' · '+lista.length+'</span>'+addBtn+'</div>'+rows+'</div>';
   }).join('');
   var addOtros=soc?('<details style="margin-top:12px"><summary style="cursor:pointer;font-size:12px;color:var(--info)">+ Agregar boca</summary><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">'+PLANO_TIPOS.map(function(t){return '<button class="btn sm" style="font-size:11px;padding:4px 9px" onclick="addBocaItem(\''+oid+'\',\''+a.id+'\',\''+t.k+'\')"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+t.c+';margin-right:5px"></span>'+esc(t.n)+'</button>';}).join('')+'</div></details>'):'';
+  var _m=ambMedidas(a),_m2=ambM2(a);
+  var _medTxt=(_m.largo||_m.ancho||_m.alto)?('📐 '+[fmtM(_m.largo)||'—',fmtM(_m.ancho)||'—',fmtM(_m.alto)||'—'].join(' × ')+' m'+(_m2?(' · '+fmtM(_m2)+' m²'):'')):'';
+  var _medLine=(_medTxt||soc)?('<div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+(_medTxt?('<span>'+_medTxt+'</span>'):'<span style="color:var(--ink-faint)">Sin medidas ni alturas</span>')+(soc?('<button class="btn ghost sm" style="font-size:11px;padding:3px 9px" onclick="fichaDatosModal(\''+oid+'\',\''+a.id+'\')">📐 Medidas y alturas</button>'):'')+'</div>'):'';
   return '<div class="card"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><div style="font-weight:600;font-size:15px;flex:1;min-width:0">'+esc(a.nombre)+'</div><div style="font-size:12px;color:var(--ink-faint)">'+its.length+' boca'+(its.length===1?'':'s')+' · '+prog+'%</div>'+
     (soc?'<button class="btn-ico" onclick="renameAmbiente(\''+oid+'\',\''+a.id+'\')">'+ICO.edit+'</button><button class="btn-ico danger" onclick="delAmbiente(\''+oid+'\',\''+a.id+'\')">'+ICO.trash+'</button>':'')+'</div>'+
     '<div style="height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin-bottom:4px"><div style="height:100%;width:'+prog+'%;background:var(--volt)"></div></div>'+
+    _medLine+
     (its.length?bloques:'<div class="empty" style="padding:8px 0 2px">'+(soc?'Agregá bocas abajo o colocálas en el plano.':'Sin bocas cargadas.')+'</div>')+
     addOtros+'</div>';
 }
@@ -1146,6 +1150,76 @@ function addAmbienteMenu(oid){
 function addAmbiente(oid,nombre){nombre=(nombre||'').trim();if(!nombre)return;var p=getProd(oid);var final=nombre,n=2;while(p.ambientes.some(function(a){return a.nombre===final;})){final=nombre+' '+n;n++;}p.ambientes.push({id:uid(),nombre:final,bocas:{},tareas:{},items:[]});saveProd(oid);closeModal();renderObras();}
 function delAmbiente(oid,aid){if(!confirm('¿Quitar este ambiente? Se pierden sus bocas y tildes.'))return;var p=getProd(oid);p.ambientes=p.ambientes.filter(function(a){return a.id!==aid;});saveProd(oid);renderObras();}
 function renameAmbiente(oid,aid){var p=getProd(oid);var a=p.ambientes.find(function(x){return x.id===aid;});if(!a)return;var nn=prompt('Nuevo nombre del ambiente:',a.nombre);if(nn===null)return;var v=nn.trim();if(!v)return;a.nombre=v;saveProd(oid);renderObras();}
+
+/* ===== Ficha de replanteo (medidas, alturas y cantidades · imprimible) ===== */
+var ALTURAS_DEF={toma:0.30,luz:null,losa:null,aplique:2.00,clima:2.20,sd:0.30,otro:null};
+function ambMedidas(a){a.medidas=a.medidas||{};return a.medidas;}
+function ambAlturas(a){a.alturas=a.alturas||{};return a.alturas;}
+function ambBocasPorTipo(a){var by={};ambItems(a).forEach(function(it){by[it.tipo]=(by[it.tipo]||0)+1;});return by;}
+function ambM2(a){var m=ambMedidas(a);var l=Number(m.largo)||0,an=Number(m.ancho)||0;return (l&&an)?l*an:0;}
+function fmtM(n){if(n===null||n===undefined||n==='')return '';return Number(n).toLocaleString('es-AR',{maximumFractionDigits:2});}
+function alturaDe(a,tk){var al=ambAlturas(a);if(Object.prototype.hasOwnProperty.call(al,tk)){var v=al[tk];return (v===''||v==null)?'':v;}return ALTURAS_DEF[tk];}
+
+function fichaDatosModal(oid,aid){
+  var p=getProd(oid);var a=p.ambientes.find(function(x){return x.id===aid;});if(!a)return;
+  var m=ambMedidas(a);var by=ambBocasPorTipo(a);
+  var tiposPresentes=PLANO_TIPOS.filter(function(t){return by[t.k];});
+  var altRows=tiposPresentes.length?tiposPresentes.map(function(t){
+    var cur=ambAlturas(a);var has=Object.prototype.hasOwnProperty.call(cur,t.k);
+    var val=has?((cur[t.k]===''||cur[t.k]==null)?'':fmtM(cur[t.k])):(ALTURAS_DEF[t.k]!=null?fmtM(ALTURAS_DEF[t.k]):'');
+    return '<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line)"><span style="width:11px;height:11px;border-radius:50%;background:'+t.c+';flex-shrink:0"></span><label style="flex:1;font-size:14px">'+esc(t.n)+' <span style="color:var(--ink-faint);font-size:12px">· '+by[t.k]+'</span></label><input id="alt-'+t.k+'" value="'+val+'" inputmode="decimal" placeholder="m" style="width:92px;text-align:right"></div>';
+  }).join(''):'<div style="color:var(--ink-faint);font-size:13px;padding:6px 0">Este ambiente no tiene bocas cargadas todavía. Agregá bocas para definir sus alturas.</div>';
+  modal('<div class="modal-head"><h2>Medidas y alturas · '+esc(a.nombre)+'</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
+    '<div class="modal-body">'+
+      '<div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--ink-faint);margin-bottom:8px">Medidas del ambiente (en metros)</div>'+
+      '<div style="display:flex;gap:10px">'+
+        '<div class="field" style="flex:1;margin:0"><label>Largo</label><input id="med-largo" value="'+(m.largo!=null?fmtM(m.largo):'')+'" inputmode="decimal" placeholder="m"></div>'+
+        '<div class="field" style="flex:1;margin:0"><label>Ancho</label><input id="med-ancho" value="'+(m.ancho!=null?fmtM(m.ancho):'')+'" inputmode="decimal" placeholder="m"></div>'+
+        '<div class="field" style="flex:1;margin:0"><label>Alto</label><input id="med-alto" value="'+(m.alto!=null?fmtM(m.alto):'')+'" inputmode="decimal" placeholder="m"></div>'+
+      '</div>'+
+      '<div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--ink-faint);margin:18px 0 2px">Altura de cada punto (en metros)</div>'+
+      altRows+
+      '<div style="font-size:11.5px;color:var(--ink-faint);margin-top:10px">Dejá el casillero vacío para los puntos de techo (no llevan altura).</div>'+
+    '</div>'+
+    '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cerrar</button><button class="btn primary" onclick="guardarFichaDatos(\''+oid+'\',\''+aid+'\')">Guardar</button></div>');
+}
+function _fichaNum(id){var el=document.getElementById(id);if(!el)return null;var s=(el.value||'').trim();if(s==='')return null;var v=parseFloat(s.replace(',','.'));return isNaN(v)?null:v;}
+function guardarFichaDatos(oid,aid){
+  var p=getProd(oid);var a=p.ambientes.find(function(x){return x.id===aid;});if(!a)return;
+  a.medidas={largo:_fichaNum('med-largo'),ancho:_fichaNum('med-ancho'),alto:_fichaNum('med-alto')};
+  a.alturas=a.alturas||{};var by=ambBocasPorTipo(a);
+  PLANO_TIPOS.filter(function(t){return by[t.k];}).forEach(function(t){var el=document.getElementById('alt-'+t.k);if(!el)return;var s=(el.value||'').trim();if(s===''){a.alturas[t.k]='';}else{var v=parseFloat(s.replace(',','.'));a.alturas[t.k]=isNaN(v)?'':v;}});
+  saveProd(oid);closeModal();renderObras();toast('Medidas y alturas guardadas');
+}
+
+function fichaObra(oid){
+  var o=OB.obras.find(function(x){return x.id===oid;});if(!o){toast('No encuentro la obra');return;}
+  var p=OB.prod[oid]||{};var ambs=p.ambientes||[];
+  var cli=obClienteNombre(o.clienteId);
+  var hoy=new Date().toLocaleDateString('es-AR',{day:'2-digit',month:'long',year:'numeric'});
+  var totTipos={};
+  var secciones=ambs.map(function(a){
+    var by=ambBocasPorTipo(a);var tipos=PLANO_TIPOS.filter(function(t){return by[t.k];});
+    tipos.forEach(function(t){totTipos[t.k]=(totTipos[t.k]||0)+by[t.k];});
+    var m=ambMedidas(a);var m2=ambM2(a);
+    var medTxt=(m.largo||m.ancho||m.alto)?([fmtM(m.largo)||'—',fmtM(m.ancho)||'—',fmtM(m.alto)||'—'].join(' × ')+' m'+(m2?(' · '+fmtM(m2)+' m²'):'')):'<span class="muted">Sin medidas</span>';
+    var filas=tipos.length?tipos.map(function(t){var al=alturaDe(a,t.k);return '<tr><td><span class="dot" style="background:'+t.c+'"></span>'+esc(t.n)+'</td><td class="num">'+by[t.k]+'</td><td class="num">'+((al!==''&&al!=null)?(fmtM(al)+' m'):'—')+'</td></tr>';}).join(''):'<tr><td colspan="3" class="muted">Sin bocas cargadas</td></tr>';
+    var totAmb=tipos.reduce(function(s,t){return s+by[t.k];},0);
+    return '<section class="amb"><div class="amb-h"><h2>'+esc(a.nombre)+'</h2><div class="amb-med">'+medTxt+'</div></div><table><thead><tr><th>Punto</th><th class="num">Cant.</th><th class="num">Altura</th></tr></thead><tbody>'+filas+'</tbody>'+(totAmb?('<tfoot><tr><td>Total del ambiente</td><td class="num">'+totAmb+'</td><td></td></tr></tfoot>'):'')+'</table></section>';
+  }).join('');
+  var totGeneral=0;Object.keys(totTipos).forEach(function(k){totGeneral+=totTipos[k];});
+  var totRows=PLANO_TIPOS.filter(function(t){return totTipos[t.k];}).map(function(t){return '<tr><td><span class="dot" style="background:'+t.c+'"></span>'+esc(t.n)+'</td><td class="num">'+totTipos[t.k]+'</td></tr>';}).join('');
+  var cuerpo=secciones||'<p class="muted" style="margin-top:22px">Esta obra todavía no tiene ambientes cargados. Cargalos en "Detalle por bocas y plano".</p>';
+  var tot=totRows?('<div class="tot"><h3>Resumen de puntos · '+totGeneral+' en total</h3><table><tbody>'+totRows+'<tr><td style="border-top:2px solid #e3e7ee;font-weight:700">Total general</td><td class="num" style="border-top:2px solid #e3e7ee;font-weight:700">'+totGeneral+'</td></tr></tbody></table></div>'):'';
+  var css="*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Manrope',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#0b1220;background:#eef1f5;-webkit-print-color-adjust:exact;print-color-adjust:exact}.sheet{max-width:820px;margin:0 auto;background:#fff;padding:34px 38px 44px}.hd{border-bottom:3px solid #05D398;padding-bottom:16px;margin-bottom:6px}.brand{display:flex;align-items:center;gap:10px;margin-bottom:16px}.brand .mark{width:30px;height:30px;border-radius:7px;background:#05D398;color:#04110d;font-family:'Space Grotesk',sans-serif;font-weight:700;display:grid;place-items:center;font-size:18px}.brand .wm{font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:1px;font-size:15px}.brand .tag{margin-left:auto;font-size:11px;text-transform:uppercase;letter-spacing:1.5px;color:#5A657C}h1{font-family:'Space Grotesk',sans-serif;font-size:26px;font-weight:700;margin-bottom:5px}.meta{font-size:13.5px;color:#49546b}.meta b{color:#0b1220}.amb{margin-top:24px;break-inside:avoid;page-break-inside:avoid}.amb-h{display:flex;align-items:baseline;gap:12px;border-left:4px solid #05D398;padding-left:11px;margin-bottom:8px}.amb-h h2{font-family:'Space Grotesk',sans-serif;font-size:18px;font-weight:700}.amb-med{font-size:13px;color:#49546b;margin-left:auto;text-align:right}table{width:100%;border-collapse:collapse;font-size:14.5px}th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:#5A657C;padding:7px 11px;border-bottom:2px solid #e3e7ee}td{padding:9px 11px;border-bottom:1px solid #eef1f5}th.num,td.num{text-align:right;font-family:'Space Grotesk',sans-serif;font-weight:600}tfoot td{font-weight:700;border-top:2px solid #e3e7ee;border-bottom:none;background:#f7f9fb}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:-1px}.muted{color:#97a0b2}.tot{margin-top:30px;border:1px solid #e3e7ee;border-radius:12px;padding:16px 18px;background:#f7f9fb;break-inside:avoid}.tot h3{font-family:'Space Grotesk',sans-serif;font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:#05795a;margin-bottom:6px}.foot{margin-top:28px;font-size:11.5px;color:#97a0b2;text-align:center}.bar{position:sticky;top:0;background:#0D1117;padding:12px;text-align:center}.bar button{background:#05D398;color:#04110d;border:none;border-radius:9px;padding:11px 22px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}@media print{.noprint{display:none!important}body{background:#fff}.sheet{max-width:none;margin:0;padding:0}@page{margin:14mm}}";
+  var doc='<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ficha · '+esc(o.nombre)+'</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>'+css+'</style></head><body>'+
+    '<div class="noprint bar"><button onclick="window.print()">🖨️ Imprimir / Guardar PDF</button></div>'+
+    '<div class="sheet"><div class="hd"><div class="brand"><div class="mark">V</div><div class="wm">GRUPO VOLTUM</div><div class="tag">Ficha de replanteo</div></div><h1>'+esc(o.nombre)+'</h1><div class="meta">Cliente: <b>'+esc(cli)+'</b>'+(o.direccion?(' · '+esc(o.direccion)):'')+' · Emitida el '+hoy+'</div></div>'+
+    cuerpo+tot+'<div class="foot">Grupo Voltum · ficha generada desde la app de obras</div></div></body></html>';
+  var w=window.open('','_blank');
+  if(!w){toast('Permití las ventanas emergentes para ver la ficha');return;}
+  w.document.open();w.document.write(doc);w.document.close();
+}
 
 /* ---- Planos / documentación (links) ---- */
 function planosCard(oid,p,soc){
