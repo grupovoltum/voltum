@@ -826,8 +826,14 @@ var FIN={listening:false};
 function sumImp(a){return a.reduce(function(s,x){return s+(Number(x.importe)||0);},0);}
 function ymOf(x){return (x.fecha||'').slice(0,7);}
 function mesNombreFin(ym){ if(!ym)return 'Sin fecha'; var p=ym.split('-'); var M=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']; return (M[(+p[1])-1]||'')+' '+p[0]; }
+/* Las 4 categorías PARTICIONAN los movimientos (misma fuente que la Caja),
+   así Ingresos − Gastos − Jornales − Retiros = saldo de la Caja, siempre. */
 function finIngresoMovs(){return cobMovs().filter(function(m){return esIngreso(m.tipo);});}
-function finGastoMovs(){return cobMovs().filter(function(m){var id=String(m.id||'');return !esIngreso(m.tipo)&&id.indexOf('jor_')!==0&&id.indexOf('ret_')!==0;});}
+function finRetiroMovs(){return cobMovs().filter(function(m){return m.tipo==='retiro';});}
+function finJornalMovs(){return cobMovs().filter(function(m){return String(m.id||'').indexOf('jor_')===0;});}
+function finGastoMovs(){return cobMovs().filter(function(m){var id=String(m.id||'');return !esIngreso(m.tipo)&&m.tipo!=='retiro'&&id.indexOf('jor_')!==0;});}
+function _jorNombre(m){var j=(DASH.jornales||[]).find(function(x){return 'jor_'+x.id===m.id;});if(j&&j.trabajador)return j.trabajador;var mm=String(m.concepto||'').match(/^\[Jornal\]\s*([^\-(]+?)(?:\s*[-(]|$)/);return mm?mm[1].trim():'—';}
+function _retNombre(m){var r=(DASH.retiros||[]).find(function(x){return 'ret_'+x.id===m.id;});if(r&&r.socio)return r.socio;var mm=String(m.concepto||'').match(/^\[Retiro\s+([^\]]+)\]/);return mm?mm[1].trim():'—';}
 function setupFinanzas(){
   if(FIN.listening)return; FIN.listening=true;
   db.collection('movimientos').onSnapshot(function(s){DASH.movimientos=s.docs.map(function(d){return d.data();});if(currentView==='finanzas')renderFinanzas();},function(){});
@@ -839,11 +845,12 @@ function finTotRow(label,val,color,sign){return '<div style="display:flex;justif
 function finCat(title,subtotal,color,body){return '<details style="margin-top:2px"><summary style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-top:1px solid var(--line)"><span style="font-weight:600;font-size:13.5px">'+title+'</span><span style="font-weight:700;font-family:\'Space Grotesk\';color:'+color+'">'+fmtMoney(subtotal)+'</span></summary><div style="padding:2px 0 8px">'+body+'</div></details>';}
 function finFlatBody(items,color){ if(!items.length)return '<div style="font-size:12.5px;color:var(--ink-faint);padding:4px 0 4px 10px">Sin movimientos.</div>'; return items.slice().sort(function(a,b){return (b.fecha||'').localeCompare(a.fecha||'');}).map(function(m){return '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0 5px 10px;font-size:13px"><div style="min-width:0"><div>'+esc(m.concepto||tipoLabel(m.tipo))+'</div><div style="font-size:11px;color:var(--ink-faint)">'+fmtFechaCorta(m.fecha)+(m.obraId?(' · '+esc(obraNombreAny(m.obraId))):'')+'</div></div><div style="font-family:\'Space Grotesk\';color:'+color+';white-space:nowrap">'+fmtMoney(Number(m.importe)||0)+'</div></div>';}).join(''); }
 function finGroupBody(items,field){ if(!items.length)return '<div style="font-size:12.5px;color:var(--ink-faint);padding:4px 0 4px 10px">Sin movimientos.</div>'; var g={}; items.forEach(function(x){var n=(x[field]||'—');g[n]=g[n]||{sum:0,n:0};g[n].sum+=(Number(x.importe)||0);g[n].n++;}); return Object.keys(g).sort().map(function(n){return '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0 5px 10px;font-size:13px"><div style="min-width:0"><div style="font-weight:600">'+esc(n)+'</div><div style="font-size:11px;color:var(--ink-faint)">'+g[n].n+' registro'+(g[n].n===1?'':'s')+'</div></div><div style="font-family:\'Space Grotesk\';white-space:nowrap">'+fmtMoney(g[n].sum)+'</div></div>';}).join(''); }
+function finGroupByName(items,nameFn){ if(!items.length)return '<div style="font-size:12.5px;color:var(--ink-faint);padding:4px 0 4px 10px">Sin movimientos.</div>'; var g={}; items.forEach(function(x){var n=nameFn(x)||'—';g[n]=g[n]||{sum:0,n:0};g[n].sum+=(Number(x.importe)||0);g[n].n++;}); return Object.keys(g).sort().map(function(n){return '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0 5px 10px;font-size:13px"><div style="min-width:0"><div style="font-weight:600">'+esc(n)+'</div><div style="font-size:11px;color:var(--ink-faint)">'+g[n].n+' registro'+(g[n].n===1?'':'s')+'</div></div><div style="font-family:\'Space Grotesk\';white-space:nowrap">'+fmtMoney(g[n].sum)+'</div></div>';}).join(''); }
 function renderFinanzas(){
   if(!isSocio()){ $('#content').innerHTML='<div class="empty">Solo disponible para administradores.</div>'; return; }
   var c=$('#content');
   if(!DASH.loaded){ c.innerHTML='<div class="empty">Cargando…</div>'; loadDash().then(renderFinanzas).catch(function(){c.innerHTML='<div class="empty">No se pudo cargar.</div>';}); return; }
-  var ing=finIngresoMovs(), gas=finGastoMovs(), jor=DASH.jornales||[], ret=DASH.retiros||[];
+  var ing=finIngresoMovs(), gas=finGastoMovs(), jor=finJornalMovs(), ret=finRetiroMovs();
   var tIng=sumImp(ing),tGas=sumImp(gas),tJor=sumImp(jor),tRet=sumImp(ret);
   var neto=tIng-tGas-tJor-tRet;
   var html='<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn ghost sm" onclick="refreshFin()">↻ Actualizar</button></div>';
@@ -867,11 +874,11 @@ function renderFinanzas(){
     html+='<details class="card" style="padding:0"'+(idx===0?' open':'')+'><summary style="cursor:pointer;list-style:none;padding:14px 16px;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:700;font-size:15px">'+mesNombreFin(ym)+'</span><span style="font-weight:700;font-family:\'Space Grotesk\';color:'+(mNeto>=0?'var(--volt-deep)':'var(--red)')+'">'+fmtMoney(mNeto)+'</span></summary><div style="padding:0 16px 10px">'+
       finCat('Ingresos',sIng,'var(--volt-deep)',finFlatBody(mIng,'var(--volt-deep)'))+
       finCat('Gastos',sGas,'var(--red)',finFlatBody(mGas,'var(--red)'))+
-      finCat('Jornales (por empleado)',sJor,'var(--red)',finGroupBody(mJor,'trabajador'))+
-      finCat('Retiros (por socio)',sRet,'var(--red)',finGroupBody(mRet,'socio'))+
+      finCat('Jornales (por empleado)',sJor,'var(--red)',finGroupByName(mJor,_jorNombre))+
+      finCat('Retiros (por socio)',sRet,'var(--red)',finGroupByName(mRet,_retNombre))+
     '</div></details>';
   });
-  html+='<div style="font-size:12px;color:var(--ink-faint);padding:10px 4px">Todo sale de la Caja: ingresos y gastos de los movimientos, jornales y retiros de sus secciones.</div>';
+  html+='<div style="font-size:12px;color:var(--ink-faint);padding:10px 4px">El total es ingresos − egresos de la Caja (gastos + jornales + retiros). El Neto coincide con el saldo de la Caja.</div>';
   c.innerHTML=html;
 }
 
