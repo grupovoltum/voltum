@@ -124,6 +124,14 @@
   .modal-head h2{font-size:20px}
   .modal-body{padding:20px}
   .modal-foot{display:flex;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:1px solid var(--line)}
+  .ptl{position:relative;padding-left:24px}
+  .ptl::before{content:"";position:absolute;left:6px;top:4px;bottom:4px;width:2px;background:linear-gradient(var(--volt),rgba(255,255,255,.1))}
+  .pev{position:relative;padding-bottom:16px}
+  .pev:last-child{padding-bottom:0}
+  .pev::before{content:"";position:absolute;left:-24px;top:3px;width:14px;height:14px;border-radius:50%;background:#0D1117;border:2px solid var(--volt)}
+  .pmeta{font-size:12px;color:var(--ink-faint);margin-bottom:3px}
+  .pwho{color:var(--volt);font-weight:700}
+  .ptxt{font-size:14px;line-height:1.5;padding-right:28px}
 
   .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:10px;font-size:13.5px;opacity:0;pointer-events:none;transition:.25s;z-index:80;display:flex;align-items:center;gap:9px}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -944,6 +952,10 @@ function setupObras(){
     if(planoOpen()){ plRefreshFromProd(); }
     else if(currentView==='obras')renderObras();
   });
+  db.collection('partes').onSnapshot(function(s){
+    OB.partes=s.docs.map(function(d){return d.data();});
+    if(currentView==='obras'&&openObraId&&!planoOpen())renderObras();
+  },function(){});
   if(isSocio()){
     db.collection('movimientos').onSnapshot(function(s){
       DASH.movimientos=s.docs.map(function(d){return d.data();});
@@ -1038,6 +1050,7 @@ function renderObraDetail(){
   html+=etapasObraCard(o.id,p);
   html+=sectoresCard(o.id,p,soc);
   html+=pendientesCard(o.id,p,soc);
+  html+=partesObraCard(o,soc);
   if(soc)html+=obraFinanzasCard(o);
   html+='<div class="card"><div class="card-h">Tareas generales</div>'+
     taskRowObra(o.id,'acometida','Acometida',p)+taskRowObra(o.id,'tablero','Armado de tablero',p)+'</div>';
@@ -1046,6 +1059,38 @@ function renderObraDetail(){
   html+='<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--ink-soft);padding:10px 0">🔎 Detalle por bocas y plano'+(_hasAdv?'':' (vacío)')+'</summary><div style="padding-top:6px">'+advancedBlock(o.id,p,soc)+'</div></details>';
   c.innerHTML=html;
 }
+
+/* ---- Seguimiento · partes diarios ---- */
+function partesObraCard(o,soc){
+  var ps=(OB.partes||[]).filter(function(x){return x.obraId===o.id;}).sort(function(a,b){return ((b.fecha||'')+(b.creado||'')).localeCompare((a.fecha||'')+(a.creado||''));});
+  var tl;
+  if(ps.length){
+    tl='<div class="ptl">'+ps.map(function(x){
+      return '<div class="pev"><div class="pmeta"><span class="pwho">'+esc(x.autorNombre||'Equipo')+'</span> · '+fmtFechaCorta(x.fecha)+'</div><div class="ptxt">'+esc(x.texto||'')+'</div>'+(soc?'<button class="btn-ico danger" style="position:absolute;right:0;top:0" onclick="delParte(\''+x.id+'\')">'+ICO.trash+'</button>':'')+'</div>';
+    }).join('')+'</div>';
+  }else{
+    tl='<div class="empty" style="padding:8px 0 10px">Todavía no hay partes. Cargá el primero acá o por WhatsApp.</div>';
+  }
+  var hint=(o.nombre||'obra').split(/\s+/)[0].toLowerCase();
+  return '<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><div class="card-h" style="margin:0">Seguimiento · partes diarios</div><button class="btn primary sm" onclick="addParteModal(\''+o.id+'\')">'+ICO.plus+' Parte</button></div>'+
+    tl+
+    '<div style="margin-top:12px;border:1px dashed var(--line);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--ink-soft)">💬 También por WhatsApp: <b style="color:var(--ink)">parte '+esc(hint)+': qué pasó</b></div>'+
+  '</div>';
+}
+function addParteModal(oid){
+  var o=OB.obras.find(function(x){return x.id===oid;});
+  modal('<div class="modal-head"><h2>Nuevo parte · '+esc(o?o.nombre:'')+'</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
+    '<div class="modal-body"><div class="field"><label>¿Qué pasó hoy en la obra?</label><textarea id="parte-txt" rows="4" placeholder="Ej: terminamos el cableado de planta alta, falta el tablero" style="width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px;font-family:inherit;resize:vertical"></textarea></div></div>'+
+    '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="guardarParte(\''+oid+'\')">Guardar parte</button></div>');
+}
+function guardarParte(oid){
+  var o=OB.obras.find(function(x){return x.id===oid;});
+  var txt=(document.getElementById('parte-txt').value||'').trim(); if(!txt)return;
+  var id='parte_'+uid();
+  db.collection('partes').doc(id).set({id:id,obraId:oid,obraNombre:(o?o.nombre:''),fecha:hoyISO(),texto:txt,autor:CURRENT_USER.id||'',autorNombre:CURRENT_USER.nombre||'Equipo',origen:'app',creado:new Date().toISOString()})
+    .then(function(){closeModal();toast('Parte guardado');}).catch(function(e){toast('Error: '+e.message);});
+}
+function delParte(id){ if(!confirm('¿Borrar este parte?'))return; db.collection('partes').doc(String(id)).delete().then(function(){toast('Parte borrado');}).catch(function(e){toast('Error: '+e.message);}); }
 
 /* ---- Etapas a nivel obra ---- */
 function etapasObraCard(oid,p){
