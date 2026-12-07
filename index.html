@@ -8,6 +8,7 @@
 <title>Voltum</title>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -303,6 +304,7 @@ firebase.initializeApp({
   appId:"1:460115198912:web:79d50767378b12fc6a3e25"
 });
 var db=firebase.firestore();
+var storage=firebase.storage();
 
 var USUARIOS=[];
 var CURRENT_USER=null;
@@ -1066,7 +1068,7 @@ function partesObraCard(o,soc){
   var tl;
   if(ps.length){
     tl='<div class="ptl">'+ps.map(function(x){
-      return '<div class="pev"><div class="pmeta"><span class="pwho">'+esc(x.autorNombre||'Equipo')+'</span> · '+fmtFechaCorta(x.fecha)+'</div><div class="ptxt">'+esc(x.texto||'')+'</div>'+(soc?'<button class="btn-ico danger" style="position:absolute;right:0;top:0" onclick="delParte(\''+x.id+'\')">'+ICO.trash+'</button>':'')+'</div>';
+      return '<div class="pev"><div class="pmeta"><span class="pwho">'+esc(x.autorNombre||'Equipo')+'</span> · '+fmtFechaCorta(x.fecha)+'</div><div class="ptxt">'+esc(x.texto||'')+'</div>'+(x.fotoUrl?'<a href="'+esc(x.fotoUrl)+'" target="_blank" rel="noopener"><img src="'+esc(x.fotoUrl)+'" loading="lazy" style="margin-top:9px;max-width:100%;max-height:220px;border-radius:12px;border:1px solid var(--line);display:block"></a>':'')+(soc?'<button class="btn-ico danger" style="position:absolute;right:0;top:0" onclick="delParte(\''+x.id+'\')">'+ICO.trash+'</button>':'')+'</div>';
     }).join('')+'</div>';
   }else{
     tl='<div class="empty" style="padding:8px 0 10px">Todavía no hay partes. Cargá el primero acá o por WhatsApp.</div>';
@@ -1080,15 +1082,25 @@ function partesObraCard(o,soc){
 function addParteModal(oid){
   var o=OB.obras.find(function(x){return x.id===oid;});
   modal('<div class="modal-head"><h2>Nuevo parte · '+esc(o?o.nombre:'')+'</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
-    '<div class="modal-body"><div class="field"><label>¿Qué pasó hoy en la obra?</label><textarea id="parte-txt" rows="4" placeholder="Ej: terminamos el cableado de planta alta, falta el tablero" style="width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px;font-family:inherit;resize:vertical"></textarea></div></div>'+
+    '<div class="modal-body"><div class="field"><label>¿Qué pasó hoy en la obra?</label><textarea id="parte-txt" rows="4" placeholder="Ej: terminamos el cableado de planta alta, falta el tablero" style="width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px;font-family:inherit;resize:vertical"></textarea></div>'+
+      '<div class="field" style="margin-top:12px"><label>Foto (opcional)</label><input type="file" id="parte-foto" accept="image/*" capture="environment" style="font-size:13px;color:var(--ink-soft)"></div></div>'+
     '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="guardarParte(\''+oid+'\')">Guardar parte</button></div>');
 }
 function guardarParte(oid){
   var o=OB.obras.find(function(x){return x.id===oid;});
-  var txt=(document.getElementById('parte-txt').value||'').trim(); if(!txt)return;
+  var txt=(document.getElementById('parte-txt').value||'').trim();
+  var fileEl=document.getElementById('parte-foto'); var file=fileEl&&fileEl.files&&fileEl.files[0];
+  if(!txt&&!file){toast('Escribí algo o agregá una foto');return;}
   var id='parte_'+uid();
-  db.collection('partes').doc(id).set({id:id,obraId:oid,obraNombre:(o?o.nombre:''),fecha:hoyISO(),texto:txt,autor:CURRENT_USER.id||'',autorNombre:CURRENT_USER.nombre||'Equipo',origen:'app',creado:new Date().toISOString()})
-    .then(function(){closeModal();toast('Parte guardado');}).catch(function(e){toast('Error: '+e.message);});
+  function escribir(fotoUrl){
+    db.collection('partes').doc(id).set({id:id,obraId:oid,obraNombre:(o?o.nombre:''),fecha:hoyISO(),texto:(txt||'(foto)'),autor:CURRENT_USER.id||'',autorNombre:CURRENT_USER.nombre||'Equipo',fotoUrl:(fotoUrl||''),origen:'app',creado:new Date().toISOString()})
+      .then(function(){closeModal();toast('Parte guardado');}).catch(function(e){toast('Error: '+e.message);});
+  }
+  if(file){
+    toast('Subiendo foto…');
+    var ref=storage.ref().child('partes/'+id+'_'+(file.name||'foto').replace(/[^\w.\-]/g,'_'));
+    ref.put(file).then(function(snap){return snap.ref.getDownloadURL();}).then(function(url){escribir(url);}).catch(function(e){toast('Error subiendo foto: '+e.message);});
+  }else{ escribir(''); }
 }
 function delParte(id){ if(!confirm('¿Borrar este parte?'))return; db.collection('partes').doc(String(id)).delete().then(function(){toast('Parte borrado');}).catch(function(e){toast('Error: '+e.message);}); }
 
