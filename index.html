@@ -1046,7 +1046,7 @@ function renderObraDetail(){
   var soc=isSocio(), c=$('#content'), p=getProd(o.id);
   $('#view-title').textContent=o.nombre; $('#view-desc').textContent=obClienteNombre(o.clienteId);
   var html='<div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap">'+
-    '<button class="btn ghost sm" onclick="backToObras()">'+ICO.back+' Volver</button>'+estadoPill(o.estado)+'<button class="btn sm" onclick="fichaObra(\''+o.id+'\')">🖨️ Ficha</button>'+
+    '<button class="btn ghost sm" onclick="backToObras()">'+ICO.back+' Volver</button>'+estadoPill(o.estado)+'<button class="btn sm" onclick="fichaObra(\''+o.id+'\')">🖨️ Ficha</button>'+'<button class="btn sm" onclick="abrirPlano3D(\''+o.id+'\')">📐 Plano 3D</button>'+
     (soc?'<div style="margin-left:auto;display:flex;gap:6px"><button class="btn-ico" onclick="obraForm(\''+o.id+'\')">'+ICO.edit+'</button><button class="btn-ico danger" onclick="delObra(\''+o.id+'\')">'+ICO.trash+'</button></div>':'')+'</div>';
   if(o.notas)html+='<div class="card" style="border-left:3px solid var(--volt);font-size:13.5px;color:var(--ink-soft)">'+esc(o.notas)+'</div>';
   html+=etapasObraCard(o.id,p);
@@ -1061,6 +1061,11 @@ function renderObraDetail(){
   html+='<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--ink-soft);padding:10px 0">🔎 Detalle por bocas y plano'+(_hasAdv?'':' (vacío)')+'</summary><div style="padding-top:6px">'+advancedBlock(o.id,p,soc)+'</div></details>';
   c.innerHTML=html;
 }
+
+/* ---- Plano 3D de la obra (app voltum-electrico) ---- */
+function abrirPlano3D(oid){ var o=OB.obras.find(function(x){return x.id===oid;}); if(!o){toast&&toast('Obra no encontrada');return;}
+  var url='https://grupovoltum.github.io/voltum-electrico/?obra='+encodeURIComponent(oid)+'&n='+encodeURIComponent(o.nombre||'Obra');
+  window.open(url,'_blank','noopener'); }
 
 /* ---- Seguimiento · partes diarios ---- */
 function partesObraCard(o,soc){
