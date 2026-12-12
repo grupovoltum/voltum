@@ -1066,8 +1066,8 @@ function renderObraDetail(){
 function abrirPlano3D(oid){ var o=OB.obras.find(function(x){return x.id===oid;}); if(!o){toast&&toast('Obra no encontrada');return;}
   var url='https://grupovoltum.github.io/voltum-electrico/?obra='+encodeURIComponent(oid)+'&n='+encodeURIComponent(o.nombre||'Obra');
   window.open(url,'_blank','noopener'); }
-var P3TN={techo:'Luz de techo',dicro:'Dicroica',toma:'Tomacorriente',llave:'Llave',tablero:'Tablero',paso:'Caja de paso'};
-var P3TC={techo:'#2E90FF',dicro:'#FF2D9B',toma:'#9B30C9',llave:'#FF8C1A',tablero:'#F2C14E',paso:'#8A97A6'};
+var P3TN={techo:'Luz de techo',dicro:'Dicroica',toma:'Tomacorriente',llave:'Llave',tablero:'Tablero',paso:'Caja de paso',aa:'Toma A.A.',debil:'Señal débil'};
+var P3TC={techo:'#2E90FF',dicro:'#FF2D9B',toma:'#9B30C9',llave:'#FF8C1A',tablero:'#F2C14E',paso:'#8A97A6',aa:'#00BCD4',debil:'#B5E853'};
 function plano3dCard(oid){
   var head='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px"><div class="card-h" style="margin:0">Plano 3D · Ambientes y bocas</div><button class="btn sm" onclick="abrirPlano3D(\''+oid+'\')">Abrir / editar</button></div>';
   var raw=PLANOS3D[oid]; var plan=null; if(raw&&raw.plan){ try{plan=JSON.parse(raw.plan);}catch(e){} }
