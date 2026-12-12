@@ -1053,12 +1053,12 @@ function renderObraDetail(){
   html+=sectoresCard(o.id,p,soc);
   html+=pendientesCard(o.id,p,soc);
   html+=partesObraCard(o,soc);
+  html+=plano3dCard(o.id);
   if(soc)html+=obraFinanzasCard(o);
   html+='<div class="card"><div class="card-h">Tareas generales</div>'+
     taskRowObra(o.id,'acometida','Acometida',p)+taskRowObra(o.id,'tablero','Armado de tablero',p)+'</div>';
-  html+=planosCard(o.id,p,soc);
-  var _hasAdv=(p.ambientes&&p.ambientes.length)||(p.materiales&&p.materiales.length)||(p.tablero&&p.tablero.resumen);
-  html+='<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--ink-soft);padding:10px 0">🔎 Detalle por bocas y plano'+(_hasAdv?'':' (vacío)')+'</summary><div style="padding-top:6px">'+advancedBlock(o.id,p,soc)+'</div></details>';
+  var _mt=matTabCard(o.id,p);
+  if(_mt)html+='<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--ink-soft);padding:10px 0">📦 Materiales y tablero (del presupuesto)</summary><div style="padding-top:6px">'+_mt+'</div></details>';
   c.innerHTML=html;
 }
 
@@ -1066,6 +1066,48 @@ function renderObraDetail(){
 function abrirPlano3D(oid){ var o=OB.obras.find(function(x){return x.id===oid;}); if(!o){toast&&toast('Obra no encontrada');return;}
   var url='https://grupovoltum.github.io/voltum-electrico/?obra='+encodeURIComponent(oid)+'&n='+encodeURIComponent(o.nombre||'Obra');
   window.open(url,'_blank','noopener'); }
+var P3TN={techo:'Luz de techo',dicro:'Dicroica',toma:'Tomacorriente',llave:'Llave',tablero:'Tablero',paso:'Caja de paso'};
+var P3TC={techo:'#2E90FF',dicro:'#FF2D9B',toma:'#9B30C9',llave:'#FF8C1A',tablero:'#F2C14E',paso:'#8A97A6'};
+function plano3dCard(oid){
+  var head='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px"><div class="card-h" style="margin:0">Plano 3D · Ambientes y bocas</div><button class="btn sm" onclick="abrirPlano3D(\''+oid+'\')">Abrir / editar</button></div>';
+  var raw=PLANOS3D[oid]; var plan=null; if(raw&&raw.plan){ try{plan=JSON.parse(raw.plan);}catch(e){} }
+  if(!plan||!plan.bocas||!plan.bocas.length){
+    return '<div class="card">'+head+'<div style="color:var(--ink-faint);font-size:13px">Todavía no hay bocas en el plano 3D de esta obra. Tocá <strong>Abrir / editar</strong> para armarlo.</div></div>';
+  }
+  var bocas=plan.bocas||[], canos=plan.conexiones||[], ambs=plan.ambientes||[];
+  function bDone(b){var e=b.est||{};return e.canal&&e.cable&&e.art;}
+  function cDone(c){var e=c.est||{};return e.canal&&e.cable;}
+  var els=bocas.map(function(b){return {b:b,c:false};}).concat(canos.map(function(c){return {b:c,c:true};}));
+  var doneN=els.filter(function(x){return x.c?cDone(x.b):bDone(x.b);}).length;
+  var html='<div class="card">'+head+'<div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:8px">Total: <strong style="color:var(--volt)">'+doneN+'</strong> / '+els.length+' listos</div>';
+  var groups=ambs.map(function(a,i){return {n:a.n,idx:i};}); groups.push({n:'Sin asignar',idx:-1});
+  groups.forEach(function(g){
+    var gi=els.filter(function(x){var a=(x.b.amb!=null?x.b.amb:-1);return a===g.idx;});
+    if(g.idx===-1 && !gi.length) return;
+    function cnt(st,onlyB){return gi.filter(function(x){return (!onlyB||!x.c)&&x.b.est&&x.b.est[st];}).length;}
+    var nB=gi.filter(function(x){return !x.c;}).length;
+    html+='<div style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:9px">'+
+      '<div style="font-weight:700;font-size:13.5px;margin-bottom:4px'+(g.idx===-1?';color:var(--ink-faint)':'')+'">'+esc(g.n)+'</div>'+
+      '<div style="font-size:11px;color:var(--ink-soft);margin-bottom:7px">Canaliz. <strong>'+cnt('canal')+'/'+gi.length+'</strong> · Cableado <strong>'+cnt('cable')+'/'+gi.length+'</strong>'+(nB?(' · Artef. <strong>'+cnt('art',true)+'/'+nB+'</strong>'):'')+'</div>';
+    gi.forEach(function(x){ var o=x.b, isC=x.c;
+      var col=isC?'#E7C27A':(P3TC[o.tipo]||'#888'); var nm=isC?'Caño':((P3TN[o.tipo]||o.tipo)+' '+(o.n!=null?o.n:''));
+      var stages=isC?[['canal','Canaliz.'],['cable','Cableado']]:[['canal','Canaliz.'],['cable','Cableado'],['art','Artef.']];
+      var dots=stages.map(function(st){ var on=o.est&&o.est[st[0]]; return '<span title="'+st[1]+'" style="width:16px;height:16px;border-radius:4px;display:inline-grid;place-items:center;font-size:9px;border:1px solid var(--line);'+(on?'background:var(--volt);color:#042A20':'color:transparent')+'">✓</span>';}).join('');
+      html+='<div style="display:flex;align-items:center;gap:7px;padding:4px 0;border-top:1px solid rgba(255,255,255,.06);font-size:12.5px">'+
+        '<span style="width:20px;height:20px;border-radius:5px;background:'+col+';display:grid;place-items:center;font-weight:700;font-size:10px;color:#04150f;flex:none">'+(isC?'∿':esc(String(o.n)))+'</span>'+
+        '<span style="flex:1;color:var(--ink-soft)">'+esc(nm)+'</span><span style="display:flex;gap:4px">'+dots+'</span></div>';
+    });
+    html+='</div>';
+  });
+  return html+'</div>';
+}
+function matTabCard(oid,p){ var html='';
+  if(p.materiales&&p.materiales.length){ html+='<div class="card"><div class="card-h">Materiales necesarios · del presupuesto</div>'+p.materiales.map(function(m){return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span>'+esc(m.nombre)+'</span><span style="font-family:\'Space Grotesk\';font-weight:700">'+m.cant+' '+esc(m.unidad||'')+'</span></div>';}).join('')+'</div>'; }
+  if(p.tablero&&p.tablero.resumen){ var _tb=p.tablero,_r=_tb.resumen; html+='<div class="card"><div class="card-h">Tablero eléctrico · del presupuesto</div>'+
+    '<div style="font-size:13.5px;color:var(--ink-soft);margin-bottom:6px"><strong style="color:var(--ink)">'+esc(_r.recomendado||'—')+'</strong> · '+(_r.modulos||0)+' módulos · '+(_r.libres||0)+' libres · '+(_r.termicas||0)+' térmica(s) · '+(_r.diferenciales||0)+' diferencial(es)</div>'+
+    (_tb.items||[]).map(function(m){return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span>'+esc(m.nombre)+'</span><span style="font-family:\'Space Grotesk\';font-weight:700">'+m.cant+' '+esc(m.unidad||'')+'</span></div>';}).join('')+'</div>'; }
+  return html;
+}
 
 /* ---- Seguimiento · partes diarios ---- */
 function partesObraCard(o,soc){
@@ -1825,7 +1867,7 @@ var PLANO_TIPOS=[
   {k:'sd',n:'Señales débiles',c:'#EC4899'},
   {k:'otro',n:'Otro',c:'#9CA3AF'}
 ];
-var PLANOS=[]; var PLANOS_LISTENING=false;
+var PLANOS=[]; var PLANOS_LISTENING=false; var PLANOS3D={};
 function pTipo(k){return PLANO_TIPOS.find(function(t){return t.k===k;})||PLANO_TIPOS[0];}
 function planosDe(oid){return PLANOS.filter(function(p){return p.obraId===oid;}).sort(function(a,b){return (a.creado||'').localeCompare(b.creado||'');});}
 function setupPlanos(){
@@ -1834,6 +1876,10 @@ function setupPlanos(){
     PLANOS=s.docs.map(function(d){return d.data();});
     if(currentView==='obras'&&openObraId&&!planoOpen())renderObras();
     if(planoOpen()){ var cur=PLANOS.find(function(x){return x.id===PL.id;}); if(cur&&typeof cur.mkSize==='number'){PL.mkSize=cur.mkSize;plApplyT&&plApplyT();} }
+  },function(e){});
+  db.collection('planos3d').onSnapshot(function(s){
+    PLANOS3D={}; s.docs.forEach(function(d){ PLANOS3D[d.id]=d.data(); });
+    if(currentView==='obras'&&openObraId&&!planoOpen())renderObras();
   },function(e){});
 }
 
