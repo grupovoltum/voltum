@@ -1122,6 +1122,16 @@ function editMat(oid,i,f,v){ var a=ensureMatObra(oid); if(!a[i])return; a[i][f]=
 function addMat(oid){ var a=ensureMatObra(oid); a.push({nombre:'',cant:'',unidad:''}); UIOPEN.mat=true; saveMatObra(oid); renderObras(); }
 function delMat(oid,i){ var a=ensureMatObra(oid); a.splice(i,1); UIOPEN.mat=true; saveMatObra(oid); renderObras(); }
 function resetMatObra(oid){ if(!confirm('¿Rehacer la lista desde el presupuesto? Se pierden los cambios manuales.'))return; var p=getProd(oid); p.materialesObra=(p.materiales||[]).map(function(m){return {nombre:m.nombre,cant:(m.cant!=null?m.cant:''),unidad:m.unidad||''};}); UIOPEN.mat=true; saveMatObra(oid); renderObras(); }
+/* ---- Tablero editable (nivel obra) ---- */
+function _seedTab(t){ t=t||{resumen:{},items:[]}; return { resumen:Object.assign({recomendado:'',modulos:0,libres:0,termicas:0,diferenciales:0}, t.resumen||{}), items:(t.items||[]).map(function(m){return {nombre:m.nombre,cant:(m.cant!=null?m.cant:''),unidad:m.unidad||''};}) }; }
+function obraTab(oid){ var p=OB.prod[oid]||{}; if(p.tableroObra) return p.tableroObra; return (p.tablero&&p.tablero.resumen)?p.tablero:null; }
+function ensureTabObra(oid){ var p=getProd(oid); if(!p.tableroObra) p.tableroObra=_seedTab(p.tablero); return p.tableroObra; }
+function saveTabObra(oid){ var p=getProd(oid); db.collection('obras_prod').doc(String(oid)).set({tableroObra:p.tableroObra},{merge:true}).catch(function(e){toast&&toast('Error al guardar: '+e.message);}); }
+function editTabRes(oid,f,v){ var t=ensureTabObra(oid); t.resumen[f]=v; saveTabObra(oid); }
+function editTabItem(oid,i,f,v){ var t=ensureTabObra(oid); if(!t.items[i])return; t.items[i][f]=v; saveTabObra(oid); }
+function addTabItem(oid){ var t=ensureTabObra(oid); t.items.push({nombre:'',cant:'',unidad:''}); UIOPEN.mat=true; saveTabObra(oid); renderObras(); }
+function delTabItem(oid,i){ var t=ensureTabObra(oid); t.items.splice(i,1); UIOPEN.mat=true; saveTabObra(oid); renderObras(); }
+function resetTabObra(oid){ if(!confirm('¿Rehacer el tablero desde el presupuesto? Se pierden los cambios manuales.'))return; var p=getProd(oid); p.tableroObra=_seedTab(p.tablero); UIOPEN.mat=true; saveTabObra(oid); renderObras(); }
 function matTabCard(oid,p,soc){ var html='';
   var mats=obraMats(oid), edited=!!(OB.prod[oid]&&OB.prod[oid].materialesObra);
   var plan=null, raw=PLANOS3D[oid]; if(raw&&raw.plan){ try{plan=JSON.parse(raw.plan);}catch(e){} }
@@ -1140,9 +1150,27 @@ function matTabCard(oid,p,soc){ var html='';
   else if(metros<=0){ html+='<div style="color:var(--ink-faint);font-size:13px">No hay materiales cargados en el presupuesto.'+(soc?' Tocá <strong>+ Agregar</strong> para sumar a mano.':'')+'</div>'; }
   if(soc&&edited) html+='<button class="btn ghost sm" style="margin-top:10px" onclick="resetMatObra(\''+oid+'\')">↺ Rehacer desde presupuesto</button>';
   html+='</div>';
-  if(p.tablero&&p.tablero.resumen){ var _tb=p.tablero,_r=_tb.resumen; html+='<div class="card"><div class="card-h">Tablero eléctrico · del presupuesto</div>'+
-    '<div style="font-size:13.5px;color:var(--ink-soft);margin-bottom:6px"><strong style="color:var(--ink)">'+esc(_r.recomendado||'—')+'</strong> · '+(_r.modulos||0)+' módulos · '+(_r.libres||0)+' libres · '+(_r.termicas||0)+' térmica(s) · '+(_r.diferenciales||0)+' diferencial(es)</div>'+
-    (_tb.items||[]).map(function(m){return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span>'+esc(m.nombre)+'</span><span style="font-family:\'Space Grotesk\';font-weight:700">'+m.cant+' '+esc(m.unidad||'')+'</span></div>';}).join('')+'</div>'; }
+  var tb=obraTab(oid), tabEdited=!!(OB.prod[oid]&&OB.prod[oid].tableroObra);
+  if(tb&&tb.resumen){ var _r=tb.resumen;
+    html+='<div class="card"><div class="card-h" style="display:flex;justify-content:space-between;align-items:center;gap:8px">Tablero eléctrico <span style="font-size:11px;font-weight:500;color:var(--ink-faint)">'+(tabEdited?'editado':'del presupuesto')+'</span>'+(soc?'<button class="btn sm" style="margin-left:auto" onclick="addTabItem(\''+oid+'\')">+ Ítem</button>':'')+'</div>';
+    if(soc){
+      html+='<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px">'+
+        '<input value="'+esc(String(_r.recomendado||''))+'" placeholder="Tablero recomendado" onchange="editTabRes(\''+oid+'\',\'recomendado\',this.value)" style="background:#06080c;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-size:13.5px">'+
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">'+
+          ['modulos|Módulos','libres|Libres','termicas|Térmicas','diferenciales|Diferenc.'].map(function(ff){var k=ff.split('|')[0],lb=ff.split('|')[1];return '<label style="flex:1;min-width:84px;font-size:10.5px;color:var(--ink-faint)">'+lb+'<input type="number" value="'+(_r[k]||0)+'" onchange="editTabRes(\''+oid+'\',\''+k+'\',this.value)" style="width:100%;background:#06080c;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:5px 6px;font-family:\'Space Grotesk\';font-weight:700;font-size:13px;margin-top:2px;box-sizing:border-box"></label>';}).join('')+
+        '</div></div>';
+      html+=(tb.items||[]).map(function(m,i){ return '<div style="display:flex;gap:6px;align-items:center;padding:5px 0;border-top:1px solid var(--line)">'+
+        '<input value="'+esc(String(m.nombre||''))+'" placeholder="Ítem" onchange="editTabItem(\''+oid+'\','+i+',\'nombre\',this.value)" style="flex:1;min-width:0;background:#06080c;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-size:13.5px">'+
+        '<input value="'+esc(String(m.cant!=null?m.cant:''))+'" onchange="editTabItem(\''+oid+'\','+i+',\'cant\',this.value)" style="width:56px;background:#06080c;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 6px;font-family:\'Space Grotesk\';font-weight:700;text-align:right;font-size:13px">'+
+        '<input value="'+esc(String(m.unidad||''))+'" placeholder="u" onchange="editTabItem(\''+oid+'\','+i+',\'unidad\',this.value)" style="width:46px;background:#06080c;color:var(--ink-soft);border:1px solid var(--line);border-radius:7px;padding:6px 5px;font-size:12px">'+
+        '<button class="btn-ico danger" onclick="delTabItem(\''+oid+'\','+i+')">'+ICO.trash+'</button></div>';}).join('');
+      if(tabEdited) html+='<button class="btn ghost sm" style="margin-top:10px" onclick="resetTabObra(\''+oid+'\')">↺ Rehacer desde presupuesto</button>';
+    } else {
+      html+='<div style="font-size:13.5px;color:var(--ink-soft);margin-bottom:6px"><strong style="color:var(--ink)">'+esc(_r.recomendado||'—')+'</strong> · '+(_r.modulos||0)+' módulos · '+(_r.libres||0)+' libres · '+(_r.termicas||0)+' térmica(s) · '+(_r.diferenciales||0)+' diferencial(es)</div>'+
+        (tb.items||[]).map(function(m){return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span>'+esc(m.nombre)+'</span><span style="font-family:\'Space Grotesk\';font-weight:700">'+esc(String(m.cant!=null?m.cant:''))+' '+esc(m.unidad||'')+'</span></div>';}).join('');
+    }
+    html+='</div>';
+  }
   return html;
 }
 
