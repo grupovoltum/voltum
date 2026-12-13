@@ -1040,6 +1040,7 @@ function obraListCard(o){
 function openObraDetail(id){ openObraId=id; renderObras(); window.scrollTo(0,0); }
 function backToObras(){ openObraId=null; renderObras(); }
 
+var UIOPEN={mat:false,bocas:false};
 function renderObraDetail(){
   var o=OB.obras.find(function(x){return x.id===openObraId;});
   if(!o){ openObraId=null; return renderObrasList(); }
@@ -1057,8 +1058,8 @@ function renderObraDetail(){
   if(soc)html+=obraFinanzasCard(o);
   html+='<div class="card"><div class="card-h">Tareas generales</div>'+
     taskRowObra(o.id,'acometida','Acometida',p)+taskRowObra(o.id,'tablero','Armado de tablero',p)+'</div>';
-  var _mt=matTabCard(o.id,p);
-  if(_mt)html+='<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--ink-soft);padding:10px 0">📦 Materiales y tablero (del presupuesto)</summary><div style="padding-top:6px">'+_mt+'</div></details>';
+  var _mt=matTabCard(o.id,p,soc);
+  if(_mt)html+='<details style="margin-top:14px"'+(UIOPEN.mat?' open':'')+' ontoggle="UIOPEN.mat=this.open"><summary style="cursor:pointer;font-weight:600;font-size:14px;color:var(--ink-soft);padding:10px 0">📦 Materiales y tablero</summary><div style="padding-top:6px">'+_mt+'</div></details>';
   c.innerHTML=html;
 }
 
@@ -1080,6 +1081,7 @@ function plano3dCard(oid){
   var els=bocas.map(function(b){return {b:b,c:false};}).concat(canos.map(function(c){return {b:c,c:true};}));
   var doneN=els.filter(function(x){return x.c?cDone(x.b):bDone(x.b);}).length;
   var html='<div class="card">'+head+'<div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:8px">Total: <strong style="color:var(--volt)">'+doneN+'</strong> / '+els.length+' listos</div>';
+  html+='<details'+(UIOPEN.bocas?' open':'')+' ontoggle="UIOPEN.bocas=this.open"><summary style="cursor:pointer;font-size:12.5px;color:var(--ink-soft);padding:4px 0;list-style:none">▸ Ver detalle por ambiente</summary><div style="padding-top:4px">';
   var groups=ambs.map(function(a,i){return {n:a.n,idx:i};}); groups.push({n:'Sin asignar',idx:-1});
   groups.forEach(function(g){
     var gi=els.filter(function(x){var a=(x.b.amb!=null?x.b.amb:-1);return a===g.idx;});
@@ -1099,10 +1101,45 @@ function plano3dCard(oid){
     });
     html+='</div>';
   });
+  html+='</div></details>';
   return html+'</div>';
 }
-function matTabCard(oid,p){ var html='';
-  if(p.materiales&&p.materiales.length){ html+='<div class="card"><div class="card-h">Materiales necesarios · del presupuesto</div>'+p.materiales.map(function(m){return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span>'+esc(m.nombre)+'</span><span style="font-family:\'Space Grotesk\';font-weight:700">'+m.cant+' '+esc(m.unidad||'')+'</span></div>';}).join('')+'</div>'; }
+/* ---- Metros de caño (calculado desde el plano 3D) ---- */
+var H_VIAH={techo:2.52,pared:1.30,piso:0.06}, H_HGT={techo:2.55,dicro:2.55,toma:0.50,llave:1.10,tablero:1.50,paso:2.40,aa:2.00,debil:0.30}, H_CODEVIA={0:'techo',1:'piso',2:'pared'};
+function fmtMetros(m){ return (Math.round(m*10)/10).toFixed(1).replace('.',',')+' m'; }
+function canoMetros(plan){ var bocas=plan.bocas||[], cons=plan.conexiones||[], total=0;
+  cons.forEach(function(c){ var a=bocas[c.a], b=bocas[c.b]; if(!a||!b)return;
+    var via=H_CODEVIA[c.via]||'techo', cy=H_VIAH[via]!=null?H_VIAH[via]:2.52;
+    var ay=(a.h!=null?a.h:H_HGT[a.tipo])||0, by=(b.h!=null?b.h:H_HGT[b.tipo])||0;
+    total+=Math.abs(cy-ay)+Math.hypot((b.x-a.x),(b.z-a.z))+Math.abs(by-cy); });
+  return total; }
+/* ---- Materiales editables (nivel obra, sin pisar el presupuesto) ---- */
+function obraMats(oid){ var p=OB.prod[oid]||{}; if(p.materialesObra) return p.materialesObra;
+  return (p.materiales||[]).map(function(m){return {nombre:m.nombre,cant:m.cant,unidad:m.unidad||''};}); }
+function ensureMatObra(oid){ var p=getProd(oid); if(!p.materialesObra){ p.materialesObra=(p.materiales||[]).map(function(m){return {nombre:m.nombre,cant:(m.cant!=null?m.cant:''),unidad:m.unidad||''};}); } return p.materialesObra; }
+function saveMatObra(oid){ var p=getProd(oid); db.collection('obras_prod').doc(String(oid)).set({materialesObra:p.materialesObra},{merge:true}).catch(function(e){toast&&toast('Error al guardar: '+e.message);}); }
+function editMat(oid,i,f,v){ var a=ensureMatObra(oid); if(!a[i])return; a[i][f]=v; saveMatObra(oid); }
+function addMat(oid){ var a=ensureMatObra(oid); a.push({nombre:'',cant:'',unidad:''}); UIOPEN.mat=true; saveMatObra(oid); renderObras(); }
+function delMat(oid,i){ var a=ensureMatObra(oid); a.splice(i,1); UIOPEN.mat=true; saveMatObra(oid); renderObras(); }
+function resetMatObra(oid){ if(!confirm('¿Rehacer la lista desde el presupuesto? Se pierden los cambios manuales.'))return; var p=getProd(oid); p.materialesObra=(p.materiales||[]).map(function(m){return {nombre:m.nombre,cant:(m.cant!=null?m.cant:''),unidad:m.unidad||''};}); UIOPEN.mat=true; saveMatObra(oid); renderObras(); }
+function matTabCard(oid,p,soc){ var html='';
+  var mats=obraMats(oid), edited=!!(OB.prod[oid]&&OB.prod[oid].materialesObra);
+  var plan=null, raw=PLANOS3D[oid]; if(raw&&raw.plan){ try{plan=JSON.parse(raw.plan);}catch(e){} }
+  var metros=plan?canoMetros(plan):0;
+  html+='<div class="card"><div class="card-h" style="display:flex;justify-content:space-between;align-items:center;gap:8px">Materiales necesarios <span style="font-size:11px;font-weight:500;color:var(--ink-faint)">'+(edited?'editado':'del presupuesto')+'</span>'+(soc?'<button class="btn sm" style="margin-left:auto" onclick="addMat(\''+oid+'\')">+ Agregar</button>':'')+'</div>';
+  if(metros>0){ html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin:2px 0 6px;background:rgba(5,211,152,.08);border:1px solid rgba(5,211,152,.25);border-radius:9px;font-size:13.5px"><span>Caño · canalización <span style="color:var(--ink-faint);font-size:11px">(del plano 3D)</span></span><span style="font-family:\'Space Grotesk\';font-weight:700;color:var(--volt)">'+fmtMetros(metros)+'</span></div>'+
+    '<div style="font-size:11px;color:var(--ink-faint);margin:-2px 2px 8px">Longitud neta. Para el pedido considerá +10% ≈ <strong>'+fmtMetros(metros*1.1)+'</strong>.</div>'; }
+  if(mats.length){ html+=mats.map(function(m,i){
+      if(soc) return '<div style="display:flex;gap:6px;align-items:center;padding:5px 0;border-top:1px solid var(--line)">'+
+        '<input value="'+esc(String(m.nombre||''))+'" placeholder="Material" onchange="editMat(\''+oid+'\','+i+',\'nombre\',this.value)" style="flex:1;min-width:0;background:#06080c;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-size:13.5px">'+
+        '<input value="'+esc(String(m.cant!=null?m.cant:''))+'" onchange="editMat(\''+oid+'\','+i+',\'cant\',this.value)" style="width:56px;background:#06080c;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 6px;font-family:\'Space Grotesk\';font-weight:700;text-align:right;font-size:13px">'+
+        '<input value="'+esc(String(m.unidad||''))+'" placeholder="u" onchange="editMat(\''+oid+'\','+i+',\'unidad\',this.value)" style="width:46px;background:#06080c;color:var(--ink-soft);border:1px solid var(--line);border-radius:7px;padding:6px 5px;font-size:12px">'+
+        '<button class="btn-ico danger" onclick="delMat(\''+oid+'\','+i+')">'+ICO.trash+'</button></div>';
+      return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span>'+esc(m.nombre)+'</span><span style="font-family:\'Space Grotesk\';font-weight:700">'+esc(String(m.cant!=null?m.cant:''))+' '+esc(m.unidad||'')+'</span></div>';
+    }).join(''); }
+  else if(metros<=0){ html+='<div style="color:var(--ink-faint);font-size:13px">No hay materiales cargados en el presupuesto.'+(soc?' Tocá <strong>+ Agregar</strong> para sumar a mano.':'')+'</div>'; }
+  if(soc&&edited) html+='<button class="btn ghost sm" style="margin-top:10px" onclick="resetMatObra(\''+oid+'\')">↺ Rehacer desde presupuesto</button>';
+  html+='</div>';
   if(p.tablero&&p.tablero.resumen){ var _tb=p.tablero,_r=_tb.resumen; html+='<div class="card"><div class="card-h">Tablero eléctrico · del presupuesto</div>'+
     '<div style="font-size:13.5px;color:var(--ink-soft);margin-bottom:6px"><strong style="color:var(--ink)">'+esc(_r.recomendado||'—')+'</strong> · '+(_r.modulos||0)+' módulos · '+(_r.libres||0)+' libres · '+(_r.termicas||0)+' térmica(s) · '+(_r.diferenciales||0)+' diferencial(es)</div>'+
     (_tb.items||[]).map(function(m){return '<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line);font-size:14px"><span>'+esc(m.nombre)+'</span><span style="font-family:\'Space Grotesk\';font-weight:700">'+m.cant+' '+esc(m.unidad||'')+'</span></div>';}).join('')+'</div>'; }
