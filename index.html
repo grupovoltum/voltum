@@ -965,6 +965,38 @@ function setupObras(){
     },function(){});
   }
 }
+/* ---- Gastos de la obra: detalle por categoría ---- */
+var GCATS=[{k:'materiales',n:'Materiales',c:'#2E90FF'},{k:'herramientas',n:'Herramientas',c:'#F2C14E'},{k:'flete',n:'Flete y transporte',c:'#9B30C9'},{k:'manoobra',n:'Mano de obra',c:'#FF8C1A'},{k:'otros',n:'Otros',c:'#8A97A6'}];
+function gcatNom(k){var c=GCATS.find(function(x){return x.k===k;});return c?c.n:'Otros';}
+function gcatCol(k){var c=GCATS.find(function(x){return x.k===k;});return c?c.c:'#8A97A6';}
+function inferGastoCat(txt){ txt=(txt||'').toLowerCase();
+  function has(arr){return arr.some(function(w){return txt.indexOf(w)>=0;});}
+  if(has(['herramient','taladro','amoladora','pinza','destornillador','escalera','broca','mecha','alargue','maquina','máquina','pistola','soldador','multimetro','multímetro','tester','nivel'])) return 'herramientas';
+  if(has(['flete','combustible','nafta','gasoil','gas-oil','peaje','viatic','viático','transporte','envio','envío','taxi','uber','remis','estacionamiento','acarreo']))  return 'flete';
+  if(has(['jornal','mano de obra','ayudante','oficial','sueldo','pago personal','peon','peón','changa'])) return 'manoobra';
+  if(has(['material','cable','caño','cano','caja','termica','térmica','disyuntor','diferencial','tomacorriente','toma','llave','ferreter','corralon','corralón','bandeja','conductor','pvc','interruptor','tornill','bulon','bulón','cinta','precint','zocalo','zócalo','canaleta','borne','ficha','grampa','tubo','fluorescente','lampar','lámpar','led','artefacto','disyuntor'])) return 'materiales';
+  return 'otros'; }
+function gastoCatDe(oid,m){ var ov=(OB.prod[oid]&&OB.prod[oid].gastoCat)||{}; if(ov[m.id]) return ov[m.id]; if(String(m.id||'').indexOf('jor_')===0) return 'manoobra'; return inferGastoCat(m.concepto); }
+function setGastoCat(oid,movId,cat){ var p=getProd(oid); p.gastoCat=p.gastoCat||{}; p.gastoCat[movId]=cat; UIOPEN.gastos=true; db.collection('obras_prod').doc(String(oid)).set({gastoCat:p.gastoCat},{merge:true}).catch(function(e){toast&&toast('Error: '+e.message);}); renderObras(); }
+function gastosObraCard(o){
+  var gas=movsDe(o.id).filter(function(m){return !esIngreso(m.tipo)&&m.tipo!=='retiro';});
+  if(!gas.length) return '<div class="card"><div class="card-h">Gastos de la obra</div><div class="empty" style="padding:6px 0 2px 10px">Todavía no hay gastos cargados en esta obra. Se cargan desde la Caja.</div></div>';
+  var byCat={}, totGas=0; GCATS.forEach(function(c){byCat[c.k]=0;});
+  gas.forEach(function(m){var k=gastoCatDe(o.id,m),v=Math.abs(Number(m.importe)||0);byCat[k]+=v;totGas+=v;});
+  var bar=totGas>0?('<div style="display:flex;height:10px;border-radius:6px;overflow:hidden;margin:2px 0 12px;background:var(--line)">'+GCATS.map(function(c){var w=byCat[c.k]/totGas*100;return w>0?'<div title="'+c.n+'" style="width:'+w+'%;background:'+c.c+'"></div>':'';}).join('')+'</div>'):'';
+  var cats=GCATS.filter(function(c){return byCat[c.k]>0;}).map(function(c){var pct=totGas>0?Math.round(byCat[c.k]/totGas*100):0;
+    return '<div style="display:flex;align-items:center;gap:9px;padding:6px 0;border-top:1px solid var(--line)"><span style="width:11px;height:11px;border-radius:3px;background:'+c.c+';flex:none"></span><span style="flex:1;font-size:13.5px">'+c.n+'</span><span style="font-size:11.5px;color:var(--ink-faint)">'+pct+'%</span><span style="font-family:\'Space Grotesk\';font-weight:700;min-width:92px;text-align:right">'+fmtMoney(byCat[c.k])+'</span></div>';}).join('');
+  var soc=isSocio();
+  var det=gas.map(function(m){ var cat=gastoCatDe(o.id,m), isJor=String(m.id||'').indexOf('jor_')===0, v=Math.abs(Number(m.importe)||0);
+    var right = (soc&&!isJor) ? '<select onchange="setGastoCat(\''+o.id+'\',\''+esc(String(m.id||''))+'\',this.value)" style="background:#06080c;color:var(--ink-soft);border:1px solid var(--line);border-radius:6px;padding:3px 4px;font-size:11px;max-width:120px">'+GCATS.map(function(c){return '<option value="'+c.k+'"'+(c.k===cat?' selected':'')+'>'+c.n+'</option>';}).join('')+'</select>'
+      : '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ink-faint)"><span style="width:8px;height:8px;border-radius:2px;background:'+gcatCol(cat)+'"></span>'+gcatNom(cat)+'</span>';
+    return '<div style="display:flex;align-items:center;gap:8px;padding:7px 0 7px 10px;border-top:1px solid var(--line)"><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(m.concepto||tipoLabel(m.tipo))+'</div><div style="margin-top:3px">'+right+'</div></div><div style="font-family:\'Space Grotesk\';font-weight:700;color:var(--red);white-space:nowrap">− '+fmtMoney(v)+'</div></div>';
+  }).join('');
+  return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><div class="card-h" style="margin:0">Gastos de la obra</div><span style="font-family:\'Space Grotesk\';font-weight:800;font-size:17px;color:var(--red)">'+fmtMoney(totGas)+'</span></div>'+
+    bar+cats+
+    '<details style="margin-top:8px"'+(UIOPEN.gastos?' open':'')+' ontoggle="UIOPEN.gastos=this.open"><summary style="cursor:pointer;list-style:none;font-size:13px;font-weight:600;color:var(--ink-soft);padding:8px 0;border-top:1px solid var(--line)">Ver cada gasto · '+gas.length+(soc?' (podés corregir la categoría)':'')+'</summary><div style="padding-top:2px">'+det+'</div></details>'+
+  '</div>';
+}
 function obraFinanzasCard(o){
   var presup=presupDe(o), cobrado=cobradoDe(o.id), falta=presup-cobrado;
   var ms=movsDe(o.id).filter(function(m){return esIngreso(m.tipo);});
@@ -1040,7 +1072,7 @@ function obraListCard(o){
 function openObraDetail(id){ openObraId=id; renderObras(); window.scrollTo(0,0); }
 function backToObras(){ openObraId=null; renderObras(); }
 
-var UIOPEN={mat:false,bocas:false};
+var UIOPEN={mat:false,bocas:false,gastos:false};
 function renderObraDetail(){
   var o=OB.obras.find(function(x){return x.id===openObraId;});
   if(!o){ openObraId=null; return renderObrasList(); }
@@ -1056,6 +1088,7 @@ function renderObraDetail(){
   html+=partesObraCard(o,soc);
   html+=plano3dCard(o.id);
   if(soc)html+=obraFinanzasCard(o);
+  if(soc)html+=gastosObraCard(o);
   html+='<div class="card"><div class="card-h">Tareas generales</div>'+
     taskRowObra(o.id,'acometida','Acometida',p)+taskRowObra(o.id,'tablero','Armado de tablero',p)+'</div>';
   var _mt=matTabCard(o.id,p,soc);
