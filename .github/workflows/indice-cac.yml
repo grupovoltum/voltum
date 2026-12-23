@@ -1,0 +1,38 @@
+name: Índice CAC automático
+
+# Todos los días busca el último Indicador CAMARCO publicado por la Cámara Argentina
+# de la Construcción y carga en la app (Firestore: indices/cac) los meses que falten.
+# También se puede correr a mano desde la pestaña Actions -> "Run workflow".
+on:
+  schedule:
+    - cron: "23 12 * * *"   # 09:23 hora de Argentina
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: indice-cac
+  cancel-in-progress: false
+
+jobs:
+  cargar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar pdftotext
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils >/dev/null
+      - name: Leer el índice y cargarlo en la app
+        id: cac
+        run: python3 scripts/indice_cac.py --json indices/cac.json
+      # Guardar una copia en el repositorio cuando entra un mes nuevo. Además mantiene
+      # activa la tarea diaria (GitHub pausa las tareas programadas sin actividad en 60 días).
+      - name: Guardar copia del índice
+        if: steps.cac.outputs.cambios == 'si'
+        continue-on-error: true
+        run: |
+          git config user.name "voltum-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add indices/cac.json
+          git commit -m "Índice CAC: ${{ steps.cac.outputs.meses }}" && git push
