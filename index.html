@@ -579,6 +579,7 @@ function renderInicioSocio(c){
   var obrasPend=obras.filter(function(o){return (o.estado||'').toLowerCase()==='pendiente';});
   var pend=DASH.presupuestos.filter(function(p){return p.estado==='pendiente';});
   var html='<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn ghost sm" onclick="refreshDash()">↻ Actualizar</button></div>';
+  html+=ajAlertasCard();
   html+=notasDashCard();
   var _sem=tareasSemana(null);
   var _semc=_sem.length?_sem.map(function(t){var em=empById(t.empleadoId);return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)'+(t.hecha?';opacity:.55':'')+'"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px'+(t.hecha?';text-decoration:line-through':'')+'">'+esc(t.descripcion||'')+'</div><div style="font-size:12px;color:var(--ink-faint)">'+esc(obraNombreAny(t.obraId))+' · '+esc(em?em.nombre:'—')+'</div></div><div style="font-size:12px;color:var(--volt-deep);font-weight:600;white-space:nowrap">'+fmtFechaCorta(t.fecha)+'</div></div>';}).join(''):'<div style="color:var(--ink-soft);font-size:13.5px">No hay trabajo programado para esta semana todavía.</div>';
@@ -741,21 +742,98 @@ function addMesesISO(iso,n){ var p=iso.split('-').map(Number); var y=p[0], m=p[1
 function mesAnteriorYM(iso){ var p=iso.split('-').map(Number); var y=p[0], m=p[1]-1; if(m<1){m=12;y--;} return y+'-'+String(m).padStart(2,'0'); }
 function cobradoHasta(oid,iso){ return cobMovs().filter(function(m){return m.obraId==oid && esIngreso(m.tipo) && (m.fecha||'')<=iso;}).reduce(function(a,b){return a+(Number(b.importe)||0);},0); }
 function hoyISO_(){ return isoDate(new Date()); }
-/* Devuelve {tipo, base, items:[{n,fecha,mesDesde,mesHasta,pct,saldo,monto}], total, proximo, pendiente:{fecha,falta:[ym]}|null} */
+/* Porcentaje cargado a mano para el ajuste k (como fracción), o null */
+function ajPctManual(o,k){ var m=o&&o.ajustesPct; if(!m)return null; var x=m[String(k)]; if(x===undefined||x===null||x==='')return null; var v=Number(x); return isFinite(v)?v/100:null; }
+/* Variación del índice CAC entre dos fechas de ajuste (índice del mes anterior a cada una) */
+function ajPctCAC(prev,f){ var mD=mesAnteriorYM(prev), mH=mesAnteriorYM(f), vD=Number(CAC.valores[mD]), vH=Number(CAC.valores[mH]); return {mD:mD,mH:mH,pct:(vD>0&&vH>0)?vH/vD-1:null,falta:[mD,mH].filter(function(ym){return !(Number(CAC.valores[ym])>0);})}; }
+/* Devuelve {tipo, base, items:[{n,fecha,mesDesde,mesHasta,pct,saldo,monto,fuente}], total, proximo, proximoN, pendiente:{fecha,n,falta:[ym]}|null}.
+   Cada ajuste usa el % cargado a mano si existe; si no, la variación del índice CAC. */
 function ajustesDe(o){
-  var r={tipo:ajTipo(o),base:ajBase(o),items:[],total:0,proximo:null,pendiente:null};
+  var r={tipo:ajTipo(o),base:ajBase(o),items:[],total:0,proximo:null,proximoN:null,pendiente:null};
   if(r.tipo==='ninguno'||!/^\d{4}-\d{2}-\d{2}$/.test(r.base)) return r;
   var n=AJ_MESES[r.tipo], hoy=hoyISO_(), presup=presupDe(o), acum=0, prev=r.base;
   for(var k=1;k<=60;k++){
-    var f=addMesesISO(r.base,n*k);
-    if(f>hoy){ r.proximo=f; break; }
-    var mD=mesAnteriorYM(prev), mH=mesAnteriorYM(f), vD=Number(CAC.valores[mD]), vH=Number(CAC.valores[mH]);
-    if(!(vD>0)||!(vH>0)){ r.pendiente={fecha:f,falta:[mD,mH].filter(function(ym){return !(Number(CAC.valores[ym])>0);})}; r.proximo=f; break; }
-    var pct=vH/vD-1, saldo=presup+acum-cobradoHasta(o.id,f), monto=Math.round(Math.max(0,saldo)*pct);
-    r.items.push({n:k,fecha:f,mesDesde:mD,mesHasta:mH,pct:pct,saldo:Math.max(0,saldo),monto:monto});
+    var f=addMesesISO(r.base,n*k), man=ajPctManual(o,k);
+    if(f>hoy && man===null){ r.proximo=f; r.proximoN=k; break; }
+    var c=ajPctCAC(prev,f), pct=(man!==null)?man:c.pct;
+    if(pct===null){ r.pendiente={fecha:f,n:k,falta:c.falta}; r.proximo=f; r.proximoN=k; break; }
+    var saldo=Math.max(0,presup+acum-cobradoHasta(o.id,f)), monto=Math.round(saldo*pct);
+    r.items.push({n:k,fecha:f,mesDesde:c.mD,mesHasta:c.mH,pct:pct,saldo:saldo,monto:monto,fuente:(man!==null?'manual':'cac')});
     acum+=monto; prev=f;
   }
   r.total=acum; return r;
+}
+/* Datos de un ajuste puntual (para cargar o corregir su %) */
+function ajPeriodo(o,k){
+  var n=AJ_MESES[ajTipo(o)], base=ajBase(o); if(!n||!base)return null;
+  var a=ajustesDe(o), f=addMesesISO(base,n*k), prev=k>1?addMesesISO(base,n*(k-1)):base;
+  var antes=a.items.filter(function(it){return it.n<k;}).reduce(function(x,it){return x+it.monto;},0);
+  var c=ajPctCAC(prev,f);
+  return {n:k,fecha:f,saldo:Math.max(0,presupDe(o)+antes-cobradoHasta(o.id,f)),cac:c,manual:ajPctManual(o,k)};
+}
+/* Avisos: ajustes que vencen en los próximos días o que ya vencieron y no tienen % */
+var AJ_AVISO_DIAS=7;
+function diasHasta(iso){ var a=new Date(hoyISO_()+'T00:00:00'), b=new Date(iso+'T00:00:00'); return Math.round((b-a)/86400000); }
+function ajAlertas(){
+  if(!isSocio())return [];
+  var out=[];
+  (DASH.obras||[]).forEach(function(o){
+    var est=(o.estado||'activa').toLowerCase(); if(est==='suspendida'||est==='finalizada')return;
+    var a=ajustesDe(o); if(a.tipo==='ninguno'||!a.proximo)return;
+    if(presupAjDe(o)-cobradoDe(o.id)<=0)return;
+    var d=diasHasta(a.proximo);
+    if(a.pendiente) out.push({o:o,n:a.pendiente.n,fecha:a.pendiente.fecha,dias:d,vencido:true});
+    else if(d<=AJ_AVISO_DIAS) out.push({o:o,n:a.proximoN,fecha:a.proximo,dias:d,vencido:false});
+  });
+  return out.sort(function(x,y){return x.fecha<y.fecha?-1:1;});
+}
+function ajAlertasCard(){
+  var al=ajAlertas(); if(!al.length)return '';
+  var rows=al.map(function(x){
+    var cuando=x.vencido?('venció el '+fmtFechaLarga(x.fecha)+' y falta el porcentaje'):(x.dias===0?'vence hoy':(x.dias===1?'vence mañana':'vence el '+fmtFechaLarga(x.fecha)+' (en '+x.dias+' días)'));
+    return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid rgba(240,160,32,.25)"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+esc(x.o.nombre||'Obra')+'</div><div style="font-size:12.5px;color:var(--ink-soft)">Ajuste '+(ajTipo(x.o)==='trimestral'?'trimestral':'cuatrimestral')+' '+x.n+' '+cuando+'</div></div><button class="btn primary sm" onclick="ajustePctModal(\''+x.o.id+'\','+x.n+')">Cargar %</button></div>';
+  }).join('');
+  return '<div class="card" style="background:rgba(240,160,32,.10);border-color:rgba(240,160,32,.40)"><div class="card-h" style="margin:0 0 4px;color:var(--amber)">Ajustes CAC por vencer</div>'+rows+'</div>';
+}
+function ajustePctModal(oid,k){
+  var o=findObraAny(oid); if(!o)return; var p=ajPeriodo(o,k); if(!p)return;
+  var ini=p.manual!==null?p.manual:p.cac.pct;
+  var cacTxt=p.cac.pct!==null?('Variación del índice CAC ('+fmtYM(p.cac.mD)+' → '+fmtYM(p.cac.mH)+'): <b>'+fmtPct(p.cac.pct)+'</b> <button class="btn ghost sm" onclick="$(\'#aj-pct\').value=\''+(Math.round(p.cac.pct*10000)/100)+'\';ajPctPreview()">Usar este %</button>'):('El índice CAC de '+p.cac.falta.map(fmtYM).join(' y ')+' todavía no está cargado. Poné el porcentaje que corresponde.');
+  window._ajPct={oid:oid,k:k,saldo:p.saldo,total:presupAjDe(o),cobrado:cobradoDe(o.id),montoAct:(ajustesDe(o).items.find(function(it){return it.n===k;})||{}).monto||0};
+  modal('<div class="modal-head"><h2>Ajuste '+(ajTipo(o)==='trimestral'?'trimestral':'cuatrimestral')+' '+k+'</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
+    '<div class="modal-body"><div style="font-size:13px;color:var(--ink-soft);margin-bottom:12px">'+esc(o.nombre)+' · fecha del ajuste '+fmtFechaLarga(p.fecha)+'</div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">'+cobMetric('Saldo pendiente a esa fecha',fmtMoney(p.saldo),'var(--ink)')+'<div id="aj-prev"></div></div>'+
+    '<div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:10px">'+cacTxt+'</div>'+
+    '<div class="field"><label>Porcentaje de ajuste (%)</label><input id="aj-pct" type="text" inputmode="decimal" placeholder="Ej: 4,5" value="'+(ini!==null?String(Math.round(ini*10000)/100).replace('.',','):'')+'" oninput="ajPctPreview()"></div>'+
+    '<div style="font-size:12px;color:var(--ink-faint)">El ajuste se calcula sobre el saldo pendiente a la fecha del ajuste. Si entra un cobro antes de esa fecha, el monto se recalcula solo.</div></div>'+
+    '<div class="modal-foot">'+(p.manual!==null?'<button class="btn ghost" style="margin-right:auto" onclick="quitarAjustePct(\''+oid+'\','+k+')">Quitar %</button>':'')+'<button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveAjustePct()">Aplicar ajuste</button></div>');
+  ajPctPreview();
+}
+function ajLeerPct(){ var v=($('#aj-pct')&&$('#aj-pct').value||'').trim().replace('%','').replace(/\s/g,''); if(v.indexOf(',')>=0)v=v.replace(/\./g,'').replace(',','.'); var x=parseFloat(v); return isFinite(x)?x:null; }
+function ajPctPreview(){
+  var s=window._ajPct, el=$('#aj-prev'); if(!s||!el)return; var x=ajLeerPct();
+  if(x===null){ el.innerHTML=cobMetric('Ajuste','—','var(--ink-faint)'); return; }
+  var monto=Math.round(s.saldo*x/100), nuevoSaldo=s.total-s.montoAct+monto-s.cobrado;
+  el.innerHTML=cobMetric('Ajuste '+String(x).replace('.',',')+' %','+ '+fmtMoney(monto),'var(--volt-deep)')+'<div style="font-size:11.5px;color:var(--ink-faint);margin-top:2px">Saldo a cobrar: '+fmtMoney(Math.max(0,nuevoSaldo))+'</div>';
+}
+function ajSetLocal(oid,fn){ [ (typeof OB!=='undefined'&&OB.obras)||[], DASH.obras||[] ].forEach(function(arr){ var x=arr.find(function(y){return y.id===oid;}); if(x)fn(x); }); }
+function saveAjustePct(){
+  var s=window._ajPct; if(!s)return; var x=ajLeerPct();
+  if(x===null){ alert('Escribí el porcentaje del ajuste.'); return; }
+  if(Math.abs(x)>100 && !confirm('¿Seguro que el ajuste es de '+x+' %?')) return;
+  var upd={}; upd[String(s.k)]=x;
+  db.collection('obras').doc(String(s.oid)).set({ajustesPct:upd},{merge:true}).then(function(){
+    ajSetLocal(s.oid,function(o){ o.ajustesPct=Object.assign({},o.ajustesPct||{},upd); });
+    closeModal(); toast('Ajuste aplicado'); ajRerender();
+  }).catch(function(e){alert('Error: '+e.message);});
+}
+function quitarAjustePct(oid,k){
+  if(!confirm('¿Quitar el porcentaje cargado a mano? El ajuste vuelve a calcularse con el índice CAC.'))return;
+  var upd={}; upd['ajustesPct.'+k]=firebase.firestore.FieldValue.delete();
+  db.collection('obras').doc(String(oid)).update(upd).then(function(){
+    ajSetLocal(oid,function(o){ if(o.ajustesPct){ var c=Object.assign({},o.ajustesPct); delete c[String(k)]; o.ajustesPct=c; } });
+    closeModal(); toast('Porcentaje quitado'); ajRerender();
+  }).catch(function(e){alert('Error: '+e.message);});
 }
 function presupAjDe(o){ return presupDe(o)+ajustesDe(o).total; }
 function fmtFechaLarga(iso){ if(!iso)return ''; var p=iso.split('-'); return p[2]+'/'+p[1]+'/'+p[0]; }
@@ -763,7 +841,8 @@ function fmtYM(ym){ var p=ym.split('-'); var M=['ene','feb','mar','abr','may','j
 function fmtPct(x){ return (x*100).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})+' %'; }
 function ajusteBadge(o){
   var a=ajustesDe(o); if(a.tipo==='ninguno')return '';
-  var warn=a.pendiente?' · <span style="color:var(--amber)">falta índice CAC</span>':'';
+  var d=a.proximo?diasHasta(a.proximo):99;
+  var warn=a.pendiente?' · <span style="color:var(--amber)">ajuste vencido, falta el %</span>':(d<=AJ_AVISO_DIAS?' · <span style="color:var(--amber)">vence en '+(d<=0?'hoy':d+' días')+'</span>':'');
   return '<div style="font-size:11.5px;color:var(--ink-faint);margin-top:2px">'+(a.tipo==='trimestral'?'Ajuste trimestral':'Ajuste cuatrimestral')+' CAC'+(a.proximo?' · próximo '+fmtFechaLarga(a.proximo):'')+warn+'</div>';
 }
 /* Tarjeta de ajuste para el detalle de la obra / cobranza */
@@ -772,9 +851,12 @@ function ajusteCard(o){
   var head='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><div class="card-h" style="margin:0">Ajuste por índice CAC</div><div style="display:flex;gap:6px"><button class="btn ghost sm" onclick="ajusteModal(\''+o.id+'\')">Configurar</button><button class="btn ghost sm" onclick="cacModal()">Índice CAC</button></div></div>';
   if(a.tipo==='ninguno') return '<div class="card">'+head+'<div style="font-size:13px;color:var(--ink-faint)">Esta obra no tiene ajuste. Con "Configurar" elegís trimestral o cuatrimestral y la fecha de cotización.</div></div>';
   if(!/^\d{4}-\d{2}-\d{2}$/.test(a.base)) return '<div class="card">'+head+'<div style="font-size:13px;color:var(--amber)">Falta la fecha de cotización para calcular los ajustes.</div></div>';
-  var rows=a.items.map(function(it){return '<div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:13px"><div style="flex:1"><div style="font-weight:600">Ajuste '+it.n+' · '+fmtFechaLarga(it.fecha)+'</div><div style="font-size:11.5px;color:var(--ink-faint)">CAC '+fmtYM(it.mesDesde)+' → '+fmtYM(it.mesHasta)+': '+fmtPct(it.pct)+' sobre saldo '+fmtMoney(it.saldo)+'</div></div><div style="font-weight:700;white-space:nowrap">'+(it.monto>=0?'+ ':'− ')+fmtMoney(Math.abs(it.monto))+'</div></div>';}).join('');
+  var rows=a.items.map(function(it){return '<div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:13px"><div style="flex:1"><div style="font-weight:600">Ajuste '+it.n+' · '+fmtFechaLarga(it.fecha)+'</div><div style="font-size:11.5px;color:var(--ink-faint)">'+(it.fuente==='manual'?'Porcentaje cargado':'CAC '+fmtYM(it.mesDesde)+' → '+fmtYM(it.mesHasta))+': '+fmtPct(it.pct)+' sobre saldo '+fmtMoney(it.saldo)+'</div></div><div style="text-align:right"><div style="font-weight:700;white-space:nowrap">'+(it.monto>=0?'+ ':'− ')+fmtMoney(Math.abs(it.monto))+'</div><button class="btn ghost sm" style="margin-top:4px" onclick="ajustePctModal(\''+o.id+'\','+it.n+')">Editar %</button></div></div>';}).join('');
   var info='<div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:6px">'+AJ_LABEL[a.tipo]+' · cotizada el '+fmtFechaLarga(a.base)+(a.proximo?' · próximo ajuste '+fmtFechaLarga(a.proximo):'')+'</div>';
-  var warn=a.pendiente?'<div style="font-size:12.5px;color:var(--amber);background:#fff6e5;border-radius:8px;padding:8px 10px;margin:6px 0">El ajuste del '+fmtFechaLarga(a.pendiente.fecha)+' está pendiente: falta cargar el índice CAC de '+a.pendiente.falta.map(fmtYM).join(' y ')+'.</div>':'';
+  var btnN='<button class="btn primary sm" style="margin-left:8px" onclick="ajustePctModal(\''+o.id+'\','+a.proximoN+')">Cargar %</button>';
+  var dN=a.proximo?diasHasta(a.proximo):99;
+  var warn=a.pendiente?'<div style="font-size:12.5px;color:var(--amber);background:rgba(240,160,32,.12);border-radius:8px;padding:8px 10px;margin:6px 0;display:flex;align-items:center;justify-content:space-between">El ajuste '+a.pendiente.n+' del '+fmtFechaLarga(a.pendiente.fecha)+' está pendiente: falta el porcentaje (o el índice CAC de '+a.pendiente.falta.map(fmtYM).join(' y ')+').'+btnN+'</div>'
+    :(a.proximoN?'<div style="font-size:12.5px;color:'+(dN<=AJ_AVISO_DIAS?'var(--amber);background:rgba(240,160,32,.12)':'var(--ink-soft);background:rgba(255,255,255,.04)')+';border-radius:8px;padding:8px 10px;margin:6px 0;display:flex;align-items:center;justify-content:space-between">Ajuste '+a.proximoN+' el '+fmtFechaLarga(a.proximo)+(dN<=AJ_AVISO_DIAS?' (en '+(dN<=0?'hoy':dN+' días')+')':'')+'. Si ya tenés el porcentaje, podés cargarlo.'+btnN+'</div>':'');
   var tot='<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:10px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">'+cobMetric('Presupuesto original',fmtMoney(base),'var(--ink)')+cobMetric('Ajustes CAC',fmtMoney(a.total),'var(--ink)')+cobMetric('Presupuesto actualizado',fmtMoney(base+a.total),'var(--volt-deep)')+'</div>';
   return '<div class="card">'+head+info+warn+(rows||'<div style="font-size:13px;color:var(--ink-faint);padding:6px 0">Todavía no se cumplió ningún período.</div>')+tot+'</div>';
 }
@@ -784,7 +866,7 @@ function ajusteModal(oid){
     '<div class="modal-body"><div style="font-size:13px;color:var(--ink-soft);margin-bottom:12px">'+esc(o.nombre)+'</div>'+
     '<div class="grid2"><div class="field"><label>Tipo de ajuste</label><select id="aj-tipo"><option value="ninguno"'+(t==='ninguno'?' selected':'')+'>Sin ajuste</option><option value="trimestral"'+(t==='trimestral'?' selected':'')+'>Trimestral (cada 3 meses)</option><option value="cuatrimestral"'+(t==='cuatrimestral'?' selected':'')+'>Cuatrimestral (cada 4 meses)</option></select></div>'+
     '<div class="field"><label>Fecha de cotización</label><input id="aj-fecha" type="date" value="'+f+'"></div></div>'+
-    '<div style="font-size:12px;color:var(--ink-faint)">Cada 3 o 4 meses desde esta fecha, el saldo pendiente se actualiza solo con la variación del índice CAC (se usa el índice del mes anterior a cada fecha, que es el último publicado).</div></div>'+
+    '<div style="font-size:12px;color:var(--ink-faint)">Cada 3 o 4 meses desde esta fecha, el saldo pendiente se actualiza con la variación del índice CAC (se usa el índice del mes anterior a cada fecha, que es el último publicado) o con el porcentaje que cargues vos. Una semana antes de cada fecha aparece el aviso en Inicio y en Cobranzas.</div></div>'+
     '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveAjuste(\''+oid+'\')">Guardar</button></div>');
 }
 function saveAjuste(oid){
@@ -847,6 +929,7 @@ function renderCobranzas(){
   html+='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px">'+
     cobTile('Por cobrar',fmtMoney(totalSaldo),'var(--amber)')+
     cobTile('Presupuestado',fmtMoney(totalPresup),'var(--ink-soft)')+'</div>';
+  html+=ajAlertasCard();
   if(!rows.length){ html+='<div class="empty">Todavía no hay obras con presupuesto ni movimientos. El total presupuestado se carga desde el Presupuestador, y los cobros/gastos desde la Caja.</div>'; c.innerHTML=html; return; }
   function _cat(o){return (o.estado||'activa').toLowerCase();}
   var activas=rows.filter(function(r){return _cat(r.o)==='activa';});
@@ -1144,7 +1227,7 @@ function obClienteNombre(id){var c=OB.clientes.find(function(x){return x.id==id;
 function getProd(oid){ if(!OB.prod[oid])OB.prod[oid]={ambientes:[],tareasObra:{}}; if(!OB.prod[oid].ambientes)OB.prod[oid].ambientes=[]; if(!OB.prod[oid].tareasObra)OB.prod[oid].tareasObra={}; if(!OB.prod[oid].planos)OB.prod[oid].planos=[]; if(!OB.prod[oid].pendientes)OB.prod[oid].pendientes=[]; if(!OB.prod[oid].sectores)OB.prod[oid].sectores=[]; if(!OB.prod[oid].etapasObra)OB.prod[oid].etapasObra={}; return OB.prod[oid]; }
 function saveProd(oid){var p=getProd(oid);db.collection('obras_prod').doc(String(oid)).set({ambientes:p.ambientes,tareasObra:p.tareasObra,planos:p.planos,pendientes:p.pendientes,sectores:p.sectores,etapasObra:p.etapasObra},{merge:true}).catch(function(e){toast('Error al guardar: '+e.message);});}
 function chkBox(on){return '<span style="width:20px;height:20px;flex-shrink:0;border:2px solid '+(on?'var(--volt)':'var(--line)')+';background:'+(on?'var(--volt)':'transparent')+';border-radius:6px;display:inline-grid;place-items:center">'+(on?'<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="var(--volt-ink)" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>':'')+'</span>';}
-function estadoPill(e){var map={pendiente:['Pendiente de confirmar','#fff6e5','#b0760c'],activa:['Activa','#dff8ef','#05795a'],finalizada:['Finalizada','#eef1f5','#5A657C'],suspendida:['Cancelada','#fdecec','#c0392b']};var m=map[(e||'activa').toLowerCase()]||[e,'#eef1f5','#5A657C'];return '<span style="flex-shrink:0;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:600;background:'+m[1]+';color:'+m[2]+'">'+esc(m[0])+'</span>';}
+function estadoPill(e){var map={pendiente:['Pendiente de confirmar','rgba(240,160,32,.12)','#b0760c'],activa:['Activa','#dff8ef','#05795a'],finalizada:['Finalizada','#eef1f5','#5A657C'],suspendida:['Cancelada','#fdecec','#c0392b']};var m=map[(e||'activa').toLowerCase()]||[e,'#eef1f5','#5A657C'];return '<span style="flex-shrink:0;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:600;background:'+m[1]+';color:'+m[2]+'">'+esc(m[0])+'</span>';}
 
 function userNombre(uid){var u=(typeof USUARIOS!=='undefined'?USUARIOS:[]).find(function(x){return x.id===uid;});return u?u.nombre:'—';}
 function fmtFechaCorta(f){if(!f)return '';var p=f.split('-');var m=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];return p[2]+' '+m[(+p[1]-1)];}
