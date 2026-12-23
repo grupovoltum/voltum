@@ -734,7 +734,7 @@ function tipoLabel(t){var m={cobro:'Cobro',ingreso:'Ingreso',deposito:'Depósito
 var CAC={valores:{},loaded:false};
 var AJ_MESES={trimestral:3,cuatrimestral:4};
 var AJ_LABEL={ninguno:'Sin ajuste',trimestral:'Ajuste trimestral CAC',cuatrimestral:'Ajuste cuatrimestral CAC'};
-function loadCAC(){ return db.collection('indices').doc('cac').get().then(function(d){ CAC.valores=(d.exists&&d.data().valores)||{}; CAC.loaded=true; }).catch(function(){ CAC.loaded=true; }); }
+function loadCAC(){ return db.collection('indices').doc('cac').get().then(function(d){ var x=(d.exists&&d.data())||{}; CAC.valores=x.valores||{}; CAC.auto=x.auto||null; CAC.loaded=true; }).catch(function(){ CAC.loaded=true; }); }
 function ajTipo(o){ var t=(o&&o.ajusteTipo)||'ninguno'; return AJ_MESES[t]?t:'ninguno'; }
 function ajBase(o){ return (o&&(o.fechaCotizacion||o.inicio))||''; }
 function addMesesISO(iso,n){ var p=iso.split('-').map(Number); var y=p[0], m=p[1]-1+n, d=p[2]; y+=Math.floor(m/12); m=((m%12)+12)%12; var last=new Date(y,m+1,0).getDate(); return y+'-'+String(m+1).padStart(2,'0')+'-'+String(Math.min(d,last)).padStart(2,'0'); }
@@ -809,7 +809,7 @@ function cacModal(){
   var meses=cacMesesNecesarios();
   var rows=meses.map(function(ym){ var v=CAC.valores[ym]; return '<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)"><div style="flex:1;font-size:13.5px;font-weight:600">'+mesNombreFin(ym)+'</div><input data-ym="'+ym+'" type="number" step="0.01" min="0" value="'+(v||'')+'" placeholder="Índice" style="width:140px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit"></div>'; }).join('');
   modal('<div class="modal-head"><h2>Índice CAC</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
-    '<div class="modal-body"><div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:8px">Cargá el índice CAC general de cada mes (Cámara Argentina de la Construcción), una vez por mes. Con eso los ajustes de todas las obras se calculan solos.</div>'+
+    '<div class="modal-body"><div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:8px">El índice CAC general (Cámara Argentina de la Construcción, Indicador CAMARCO) se carga solo todos los días en cuanto la Cámara publica el mes nuevo, alrededor del 20 del mes siguiente. Si hace falta, podés cargarlo o corregirlo a mano acá.'+(CAC.auto&&CAC.auto.ultimoMes?' <b>Último mes cargado automáticamente: '+mesNombreFin(CAC.auto.ultimoMes)+'.</b>':'')+'</div>'+
     '<div class="field"><label>Agregar otro mes</label><input id="cac-nuevo" type="month"></div>'+rows+'</div>'+
     '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveCAC()">Guardar</button></div>');
 }
@@ -817,7 +817,7 @@ function saveCAC(){
   var vals=Object.assign({},CAC.valores);
   document.querySelectorAll('#overlay input[data-ym]').forEach(function(inp){ var v=parseFloat(inp.value); var ym=inp.getAttribute('data-ym'); if(v>0)vals[ym]=v; else delete vals[ym]; });
   var nuevo=$('#cac-nuevo').value; if(nuevo&&!vals[nuevo]){ var nv=prompt('Índice CAC de '+mesNombreFin(nuevo)+':'); var x=parseFloat((nv||'').replace(',','.')); if(x>0)vals[nuevo]=x; }
-  db.collection('indices').doc('cac').set({valores:vals},{merge:false}).then(function(){ CAC.valores=vals; closeModal(); toast('Índice CAC guardado'); ajRerender(); }).catch(function(e){alert('Error: '+e.message);});
+  db.collection('indices').doc('cac').update({valores:vals}).catch(function(){ return db.collection('indices').doc('cac').set({valores:vals}); }).then(function(){ CAC.valores=vals; closeModal(); toast('Índice CAC guardado'); ajRerender(); }).catch(function(e){alert('Error: '+e.message);});
 }
 function setupCobranzas(){
   if(COB.listening)return; COB.listening=true;
