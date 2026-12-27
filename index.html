@@ -89,6 +89,9 @@
   .modal{color:var(--ink)}
   #app input::placeholder,#app textarea::placeholder{color:var(--ink-faint)}
   .btn.sm{padding:6px 12px;font-size:14.5px}
+  .segtab{background:transparent;border:1px solid var(--line);color:var(--ink-soft);border-radius:9px;padding:8px 14px;font-size:13.5px;cursor:pointer}
+  .segtab:hover{border-color:var(--ink-faint);color:var(--ink)}
+  .segtab.on{background:var(--volt);color:var(--volt-ink);border-color:var(--volt);font-weight:600}
   .btn.danger{color:var(--red);border-color:#f3c9cb}
   .btn.danger:hover{background:#fdeef0}
   .btn-ico{background:transparent;border:none;color:var(--ink-faint);cursor:pointer;padding:5px;border-radius:7px;display:inline-grid;place-items:center;transition:.13s ease}
@@ -460,7 +463,7 @@ function go(mod){
 /* ============================================================
    MÓDULO INICIO (dashboard, según rol)
    ============================================================ */
-var DASH={obras:[],clientes:[],presupuestos:[],movimientos:[],retiros:[],jornales:[],notas:[],prod:{},loaded:false};
+var DASH={obras:[],clientes:[],presupuestos:[],movimientos:[],retiros:[],jornales:[],notas:[],prod:{},partesDiarios:[],liquidaciones:[],loaded:false};
 var INGRESOS_DASH=['cobro','ingreso','deposito'];
 function fmtMoney(n){return '$ '+(Number(n)||0).toLocaleString('es-AR');}
 function dashClienteNombre(id){var c=DASH.clientes.find(function(x){return x.id==id;});return c?c.nombre:'—';}
@@ -484,7 +487,7 @@ function rangoSemana(){
 
 async function loadDash(){
   var tasks=[ db.collection('obras').get(), db.collection('clientes').get(), db.collection('obras_prod').get(), db.collection('notas').get() ];
-  if(isSocio()){ tasks.push(db.collection('presupuestos').get()); tasks.push(db.collection('movimientos').get()); tasks.push(db.collection('retiros').get()); tasks.push(db.collection('jornales').get()); }
+  if(isSocio()){ tasks.push(db.collection('presupuestos').get()); tasks.push(db.collection('movimientos').get()); tasks.push(db.collection('retiros').get()); tasks.push(db.collection('jornales').get()); tasks.push(db.collection('partes_diarios').get()); tasks.push(db.collection('liquidaciones').get()); }
   var res=await Promise.all(tasks);
   DASH.obras=res[0].docs.map(function(d){return d.data();});
   DASH.clientes=res[1].docs.map(function(d){return d.data();});
@@ -494,6 +497,8 @@ async function loadDash(){
   DASH.movimientos=(isSocio()&&res[5])?res[5].docs.map(function(d){return d.data();}):[];
   DASH.retiros=(isSocio()&&res[6])?res[6].docs.map(function(d){return d.data();}):[];
   DASH.jornales=(isSocio()&&res[7])?res[7].docs.map(function(d){return d.data();}):[];
+  DASH.partesDiarios=(isSocio()&&res[8])?res[8].docs.map(function(d){return Object.assign({id:d.id},d.data());}):[];
+  DASH.liquidaciones=(isSocio()&&res[9])?res[9].docs.map(function(d){return Object.assign({},d.data(),{id:d.id});}):[];
   DASH.loaded=true;
 }
 
@@ -839,6 +844,11 @@ function setupFinanzas(){
   db.collection('movimientos').onSnapshot(function(s){DASH.movimientos=s.docs.map(function(d){return d.data();});if(currentView==='finanzas')renderFinanzas();},function(){});
   db.collection('retiros').onSnapshot(function(s){DASH.retiros=s.docs.map(function(d){return d.data();});if(currentView==='finanzas')renderFinanzas();},function(){});
   db.collection('jornales').onSnapshot(function(s){DASH.jornales=s.docs.map(function(d){return d.data();});if(currentView==='finanzas')renderFinanzas();},function(){});
+}
+var LIQ_SUB=false;
+function setupLiq(){ if(LIQ_SUB||!isSocio())return; LIQ_SUB=true;
+  db.collection('partes_diarios').onSnapshot(function(s){DASH.partesDiarios=s.docs.map(function(d){return Object.assign({id:d.id},d.data());});if(currentView==='empleados')renderEmpleados();},function(){});
+  db.collection('liquidaciones').onSnapshot(function(s){DASH.liquidaciones=s.docs.map(function(d){return Object.assign({},d.data(),{id:d.id});});if(currentView==='empleados')renderEmpleados();},function(){});
 }
 function refreshFin(){DASH.loaded=false;loadDash().then(renderFinanzas);}
 function finTotRow(label,val,color,sign){return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line)"><span style="font-size:14px">'+label+'</span><span style="font-weight:700;font-family:\'Space Grotesk\';color:'+color+'">'+(sign?sign+' ':'')+fmtMoney(val)+'</span></div>';}
@@ -1558,26 +1568,123 @@ function renderSoon(mod){
 /* ============================================================
    MÓDULO USUARIOS (solo socio)
    ============================================================ */
+var EMP_TAB='liq', LIQ_WEEK=null;
 function renderEmpleados(){
   if(!isSocio()){ $('#content').innerHTML='<div class="empty">Solo disponible para administradores.</div>'; return; }
+  setupLiq(); if(!LIQ_WEEK) LIQ_WEEK=isoD(mondayOf(new Date()));
+  var tab=EMP_TAB||'liq';
+  var head='<div style="display:flex;gap:6px;margin-bottom:14px">'+
+    '<button class="segtab'+(tab==='liq'?' on':'')+'" onclick="EMP_TAB=\'liq\';renderEmpleados()">💵 Liquidación semanal</button>'+
+    '<button class="segtab'+(tab==='eq'?' on':'')+'" onclick="EMP_TAB=\'eq\';renderEmpleados()">👥 Equipo</button></div>';
+  $('#content').innerHTML=head+(tab==='eq'?equipoTab():liqTab());
+}
+function equipoTab(){
   var rows=USUARIOS.slice().sort(function(a,b){return (a.nombre||'').localeCompare(b.nombre||'');}).map(function(u){
     var esYo=u.id===CURRENT_USER.id; var col=u.color||'#8A94A8';
     var accLabel=u.rol==='socio'?'Administrador':(u.rol==='colaborador'?'Colaborador':'Sin acceso');
     var accPill=u.rol==='socio'?'socio':(u.rol==='colaborador'?'colaborador':'ninguno');
     return '<tr>'+
-      '<td><div style="display:flex;align-items:center;gap:10px"><div class="avatar" style="width:30px;height:30px;font-size:11px;background:'+col+'22;color:'+col+'">'+initials(u.nombre)+'</div><div style="font-weight:600">'+esc(u.nombre)+(esYo?' <span style="color:var(--ink-faint);font-weight:400">(vos)</span>':'')+'</div></div></td>'+
+      '<td><div style="display:flex;align-items:center;gap:10px"><div class="avatar" style="width:30px;height:30px;font-size:11px;background:'+col+'22;color:'+col+'">'+initials(u.nombre)+'</div><div style="font-weight:600">'+esc(u.nombre)+(esYo?' <span style="color:var(--ink-faint);font-weight:400">(vos)</span>':'')+(u.activo===false?' <span class="pill ninguno" style="font-size:10px">inactivo</span>':'')+'</div></div></td>'+
       '<td style="color:var(--ink-soft)">'+esc(u.oficio||'—')+'</td>'+
+      '<td style="color:var(--ink-soft);white-space:nowrap">'+(u.jornal!=null&&u.jornal!==''?fmtMoney(u.jornal):'—')+'</td>'+
       '<td><span class="pill '+accPill+'">'+accLabel+'</span></td>'+
-      '<td><span style="display:inline-block;width:16px;height:16px;border-radius:50%;background:'+col+';vertical-align:middle"></span></td>'+
       '<td style="text-align:right;white-space:nowrap"><button class="btn-ico" onclick="empleadoForm(\''+u.id+'\')" title="Editar">'+ICO.edit+'</button>'+(esYo?'':'<button class="btn-ico danger" onclick="delEmpleado(\''+u.id+'\')" title="Quitar">'+ICO.trash+'</button>')+'</td></tr>';
   }).join('');
-  $('#content').innerHTML=
-    '<div class="card" style="padding:0;overflow:hidden">'+
+  return '<div class="card" style="padding:0;overflow:hidden">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)"><div class="card-h" style="margin:0">Equipo · '+USUARIOS.length+'</div><button class="btn primary sm" onclick="empleadoForm()">'+ICO.plus+' Nuevo empleado</button></div>'+
-      '<div style="overflow-x:auto"><table><thead><tr><th>Nombre</th><th>Oficio</th><th>Acceso</th><th>Color</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="5" class="empty">Sin empleados</td></tr>')+'</tbody></table></div>'+
+      '<div style="overflow-x:auto"><table><thead><tr><th>Nombre</th><th>Oficio</th><th>Jornal</th><th>Acceso</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="5" class="empty">Sin empleados</td></tr>')+'</tbody></table></div>'+
     '</div>'+
-    '<div style="font-size:12px;color:var(--ink-faint);padding:4px 4px">El acceso define qué puede hacer: Administrador ve todo, Colaborador ve Obras y sus tareas (sin plata), Sin acceso no entra (solo para asignarle trabajo).</div>';
+    '<div style="font-size:12px;color:var(--ink-faint);padding:4px 4px">El jornal y el teléfono se editan en cada empleado (✎). El acceso: Administrador ve todo, Colaborador ve Obras y sus tareas (sin plata), Sin acceso no entra.</div>';
 }
+/* ---- Liquidación semanal (lunes a viernes) ---- */
+function mondayOf(d){var x=new Date(d);var day=(x.getDay()+6)%7;x.setHours(0,0,0,0);x.setDate(x.getDate()-day);return x;}
+function isoD(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function weekDaysMF(mondayISO){var mon=new Date(mondayISO+'T00:00:00');var out=[];for(var i=0;i<5;i++){var x=new Date(mon);x.setDate(mon.getDate()+i);out.push(isoD(x));}return out;}
+function fmtDM(iso){var p=String(iso).split('-');return p[2]+'/'+p[1];}
+function weekLabel(mondayISO){var ds=weekDaysMF(mondayISO);return fmtDM(ds[0])+' al '+fmtDM(ds[4]);}
+function isThisWeek(){return LIQ_WEEK===isoD(mondayOf(new Date()));}
+function d1(n){return (Math.round(n*10)/10).toString().replace('.',',');}
+function liqGet(empId){var key=empId+'_'+LIQ_WEEK;return (DASH.liquidaciones||[]).find(function(x){return x.id===key;});}
+function liqMut(empId){var ex=liqGet(empId);if(ex)return JSON.parse(JSON.stringify(ex));return {id:empId+'_'+LIQ_WEEK,empId:empId,semana:LIQ_WEEK,diasManuales:[],extras:[],pagado:false};}
+function saveLiq(L){ db.collection('liquidaciones').doc(L.id).set(L).then(function(){
+  var i=(DASH.liquidaciones||[]).findIndex(function(x){return x.id===L.id;}); if(i>=0)DASH.liquidaciones[i]=L; else DASH.liquidaciones.push(L);
+  if(currentView==='empleados')renderEmpleados(); }).catch(function(e){alert('Error al guardar: '+e.message);}); }
+function computeLiq(empId){
+  var mon0=new Date(LIQ_WEEK+'T00:00:00'),set={};for(var _i=0;_i<7;_i++){var _x=new Date(mon0);_x.setDate(mon0.getDate()+_i);set[isoD(_x)]=1;}
+  var byDate={};
+  (DASH.partesDiarios||[]).forEach(function(p){ if(!set[p.fecha])return; if((p.cuadrilla||[]).indexOf(empId)<0)return;
+    if(!byDate[p.fecha])byDate[p.fecha]={obras:{},tarde:false};
+    var k=p.obraId||p.obraNombre||'?'; byDate[p.fecha].obras[k]=p.obraNombre||p.obraId||'Obra';
+    if((p.tarde||[]).indexOf(empId)>=0)byDate[p.fecha].tarde=true; });
+  var L=liqGet(empId)||{};
+  (L.diasManuales||[]).forEach(function(dm){ if(!set[dm.fecha])return; if(!byDate[dm.fecha])byDate[dm.fecha]={obras:{},tarde:false};
+    if(dm.obraId||dm.obraNombre)byDate[dm.fecha].obras[dm.obraId||dm.obraNombre]=dm.obraNombre||'Obra'; });
+  var fechas=Object.keys(byDate).sort();
+  var tardes=fechas.filter(function(f){return byDate[f].tarde;}).length;
+  var porObra={};
+  fechas.forEach(function(f){var obs=Object.keys(byDate[f].obras);var n=obs.length;if(!n)return;obs.forEach(function(k){porObra[k]=porObra[k]||{nombre:byDate[f].obras[k],dias:0};porObra[k].dias+=1/n;});});
+  var u=USUARIOS.find(function(x){return x.id===empId;})||{}; var jornal=Number(u.jornal)||0;
+  var extras=(L.extras||[]); var extrasTot=extras.reduce(function(a,e){return a+(Number(e.monto)||0);},0);
+  var diasManuales=(L.diasManuales||[]).filter(function(dm){return set[dm.fecha];});
+  return {fechas:fechas,dias:fechas.length,tardes:tardes,porObra:porObra,jornal:jornal,extras:extras,extrasTot:extrasTot,diasManuales:diasManuales,
+    total:fechas.length*jornal+extrasTot,pagado:!!L.pagado,fechaPago:L.fechaPago,totalPagado:L.totalPagado};
+}
+function liqTab(){
+  var emps=USUARIOS.filter(function(u){return u.activo!==false;}).sort(function(a,b){return (a.nombre||'').localeCompare(b.nombre||'');});
+  var totalSemana=0; var cards=emps.map(function(u){var c=computeLiq(u.id);totalSemana+=(c.pagado?(c.totalPagado||c.total):c.total);return liqCard(u,c);}).join('');
+  var nav='<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">'+
+    '<div style="display:flex;align-items:center;gap:8px"><button class="btn-ico" onclick="liqMove(-7)">‹</button>'+
+      '<div><div style="font-weight:700;font-size:15px">Semana '+weekLabel(LIQ_WEEK)+'</div><div style="font-size:11.5px;color:var(--ink-faint)">Lunes a viernes · se paga el viernes</div></div>'+
+      '<button class="btn-ico" onclick="liqMove(7)">›</button>'+(isThisWeek()?'':'<button class="btn ghost sm" onclick="liqToday()">Hoy</button>')+'</div>'+
+    '<div style="text-align:right"><div style="font-size:11.5px;color:var(--ink-faint)">Total a pagar</div><div style="font-family:\'Space Grotesk\';font-weight:800;font-size:20px;color:var(--volt)">'+fmtMoney(totalSemana)+'</div></div></div>';
+  return nav+(cards||'<div class="empty">No hay empleados activos. Cargalos en la solapa «Equipo».</div>')+
+    '<div style="font-size:12px;color:var(--ink-faint);padding:4px 4px 0">Los días salen de los partes diarios. «+ Día» suma un día a mano (ej. sábado). «+ Extra» suma un monto con justificación. «Marcar pagado» congela el total de la semana.</div>';
+}
+function liqCard(u,c){ var col=u.color||'#8A94A8';
+  var porObra=Object.keys(c.porObra).map(function(k){var o=c.porObra[k];return '<span style="font-size:11.5px;color:var(--ink-soft);background:rgba(255,255,255,.05);border-radius:6px;padding:2px 7px;margin:0 4px 4px 0;display:inline-block">'+esc(o.nombre)+' · '+d1(o.dias)+'d</span>';}).join('')||'<span style="font-size:11.5px;color:var(--ink-faint)">sin días cargados</span>';
+  var extras=c.extras.map(function(e,i){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:13px"><span>➕ '+esc(e.just||'Extra')+' <span style="color:var(--ink-faint);font-size:11px">'+(e.fecha?fmtDM(e.fecha):'')+'</span></span><span style="display:flex;align-items:center;gap:8px"><b style="font-family:\'Space Grotesk\'">'+fmtMoney(e.monto)+'</b>'+(c.pagado?'':'<button class="btn-ico danger" onclick="delExtra(\''+u.id+'\','+i+')">'+ICO.trash+'</button>')+'</span></div>';}).join('');
+  var manual=c.diasManuales.map(function(dm){var idx=(liqGet(u.id).diasManuales||[]).indexOf(dm);return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--line);font-size:13px"><span>📅 '+fmtDM(dm.fecha)+' '+esc(dm.obraNombre||'')+' <span style="color:var(--ink-faint);font-size:11px">'+esc(dm.motivo||'día manual')+'</span></span>'+(c.pagado?'':'<button class="btn-ico danger" onclick="delDiaManual(\''+u.id+'\','+idx+')">'+ICO.trash+'</button>')+'</div>';}).join('');
+  var totalShown=c.pagado?(c.totalPagado!=null?c.totalPagado:c.total):c.total;
+  return '<div class="card"'+(c.pagado?' style="border-color:rgba(5,211,152,.45)"':'')+'>'+
+    '<div style="display:flex;align-items:center;gap:11px;margin-bottom:9px">'+
+      '<div class="avatar" style="width:34px;height:34px;font-size:12px;background:'+col+'22;color:'+col+'">'+initials(u.nombre)+'</div>'+
+      '<div style="flex:1;min-width:0"><div style="font-weight:700">'+esc(u.nombre)+'</div><div style="font-size:11.5px;color:var(--ink-faint)">Jornal '+(c.jornal?fmtMoney(c.jornal):'sin cargar')+'</div></div>'+
+      '<div style="text-align:right"><div style="font-family:\'Space Grotesk\';font-weight:800;font-size:19px;color:'+(c.pagado?'var(--volt)':'var(--ink)')+'">'+fmtMoney(totalShown)+'</div>'+(c.pagado?'<div style="font-size:10.5px;color:var(--volt)">✓ Pagado '+(c.fechaPago?fmtDM(c.fechaPago):'')+'</div>':'')+'</div>'+
+    '</div>'+
+    '<div style="display:flex;gap:16px;font-size:12.5px;color:var(--ink-soft);margin-bottom:8px"><span>📆 <b>'+c.dias+'</b> días</span><span>⏰ <b>'+c.tardes+'</b> tarde</span><span>➕ <b>'+fmtMoney(c.extrasTot)+'</b></span></div>'+
+    '<div style="margin-bottom:8px">'+porObra+'</div>'+
+    ((extras||manual)?('<details style="margin-bottom:9px"><summary style="cursor:pointer;font-size:12px;color:var(--ink-soft)">Detalle de extras y días manuales</summary><div style="padding-top:2px">'+manual+extras+'</div></details>'):'')+
+    (c.pagado?('<button class="btn ghost sm" onclick="togglePagado(\''+u.id+'\')">↩ Reabrir semana</button>'):
+      ('<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn ghost sm" onclick="addDiaManual(\''+u.id+'\')">'+ICO.plus+' Día</button><button class="btn ghost sm" onclick="addExtra(\''+u.id+'\')">'+ICO.plus+' Extra</button><button class="btn primary sm" onclick="togglePagado(\''+u.id+'\')" style="margin-left:auto">✓ Marcar pagado</button></div>'))+
+  '</div>';
+}
+function liqMove(delta){var m=new Date(LIQ_WEEK+'T00:00:00');m.setDate(m.getDate()+delta);LIQ_WEEK=isoD(mondayOf(m));renderEmpleados();}
+function liqToday(){LIQ_WEEK=isoD(mondayOf(new Date()));renderEmpleados();}
+function addExtra(empId){ modal('<div class="modal-head"><h2>Agregar extra</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
+  '<div class="modal-body"><div class="field"><label>Monto</label><input id="ex-monto" type="number" placeholder="Ej: 8000"></div>'+
+  '<div class="field"><label>Justificación</label><input id="ex-just" placeholder="Ej: viático, hora extra, premio"></div></div>'+
+  '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveExtra(\''+empId+'\')">Agregar</button></div>');
+  setTimeout(function(){var e=$('#ex-monto');if(e)e.focus();},50); }
+function saveExtra(empId){ var m=Math.round(Number($('#ex-monto').value)||0); var j=$('#ex-just').value.trim();
+  if(!m){alert('Poné un monto.');return;} var L=liqMut(empId); L.extras=L.extras||[]; L.extras.push({monto:m,just:j,fecha:isoD(new Date())}); closeModal(); saveLiq(L); }
+function delExtra(empId,i){ var L=liqMut(empId); if(!L.extras||!L.extras[i])return; L.extras.splice(i,1); saveLiq(L); }
+function addDiaManual(empId){ var obras=(DASH.obras||[]).filter(obraActiva).sort(function(a,b){return (a.nombre||'').localeCompare(b.nombre||'');});
+  var opts='<option value="">(sin obra)</option>'+obras.map(function(o){return '<option value="'+o.id+'">'+esc(o.nombre)+'</option>';}).join('');
+  var mon=new Date(LIQ_WEEK+'T00:00:00'); var dnames=['lun','mar','mié','jue','vie','sáb','dom']; var dopts='';
+  for(var i=0;i<7;i++){var x=new Date(mon);x.setDate(mon.getDate()+i);var di=isoD(x);dopts+='<option value="'+di+'"'+(i===5?' selected':'')+'>'+dnames[i]+' '+fmtDM(di)+'</option>';}
+  modal('<div class="modal-head"><h2>Agregar día</h2><button class="btn-ico" onclick="closeModal()">'+ICO.x+'</button></div>'+
+   '<div class="modal-body"><div class="field"><label>Día</label><select id="dm-fecha">'+dopts+'</select></div>'+
+   '<div class="field"><label>Obra</label><select id="dm-obra">'+opts+'</select></div>'+
+   '<div class="field"><label>Motivo (opcional)</label><input id="dm-motivo" placeholder="Ej: sábado, día extra"></div></div>'+
+   '<div class="modal-foot"><button class="btn ghost" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="saveDiaManual(\''+empId+'\')">Agregar día</button></div>'); }
+function saveDiaManual(empId){ var f=$('#dm-fecha').value; var oid=$('#dm-obra').value; var mo=$('#dm-motivo').value.trim();
+  var o=(DASH.obras||[]).find(function(x){return x.id==oid;}); var L=liqMut(empId); L.diasManuales=L.diasManuales||[];
+  L.diasManuales.push({fecha:f,obraId:oid||'',obraNombre:o?o.nombre:'',motivo:mo}); closeModal(); saveLiq(L); }
+function delDiaManual(empId,i){ var L=liqMut(empId); if(!L.diasManuales||!L.diasManuales[i])return; L.diasManuales.splice(i,1); saveLiq(L); }
+function togglePagado(empId){ var L=liqMut(empId);
+  if(!L.pagado){ var c=computeLiq(empId); L.pagado=true; L.fechaPago=isoD(new Date()); L.jornalPagado=c.jornal; L.totalPagado=c.total; L.diasPagados=c.dias; L.tardesPagadas=c.tardes; L.porObraPagado=c.porObra; }
+  else { L.pagado=false; delete L.fechaPago; delete L.totalPagado; delete L.jornalPagado; }
+  saveLiq(L); }
 function _pickColor(btn,c){ document.getElementById('f-color').value=c; var p=btn.parentNode; p.querySelectorAll('button').forEach(function(b){b.style.borderColor='transparent';}); btn.style.borderColor='var(--ink)'; }
 function _toggleLogin(){ var acc=document.getElementById('f-acc').value; document.getElementById('login-fields').style.display=(acc==='ninguno'?'none':''); }
 function empleadoForm(id){
@@ -1594,6 +1701,14 @@ function empleadoForm(id){
         '<div class="field"><label>Acceso a la app</label><select id="f-acc" onchange="_toggleLogin()"><option value="ninguno"'+(curAcc==='ninguno'?' selected':'')+'>Sin acceso</option><option value="colaborador"'+(curAcc==='colaborador'?' selected':'')+'>Colaborador</option><option value="socio"'+(curAcc==='socio'?' selected':'')+'>Administrador</option></select></div>'+
       '</div>'+
       '<datalist id="oficios-dl"><option value="Electricista matriculado"><option value="Oficial electricista"><option value="Medio oficial"><option value="Ayudante"><option value="Encargado de obra"><option value="Administración"></datalist>'+
+      '<div class="grid2">'+
+        '<div class="field"><label>Teléfono (WhatsApp)</label><input id="f-tel" value="'+(u?esc(u.telefono||''):'')+'" placeholder="Ej: 351 555 1234"></div>'+
+        '<div class="field"><label>DNI</label><input id="f-dni" value="'+(u?esc(u.dni||''):'')+'" placeholder="Ej: 30111222"></div>'+
+      '</div>'+
+      '<div class="grid2">'+
+        '<div class="field"><label>Jornal (por día)</label><input id="f-jornal" type="number" value="'+(u&&u.jornal!=null?u.jornal:'')+'" placeholder="Ej: 25000"></div>'+
+        '<div class="field"><label>Estado</label><select id="f-activo"><option value="1"'+(!u||u.activo!==false?' selected':'')+'>Activo</option><option value="0"'+(u&&u.activo===false?' selected':'')+'>Inactivo</option></select></div>'+
+      '</div>'+
       '<div class="field"><label>Color (para el calendario)</label><input type="hidden" id="f-color" value="'+defColor+'"><div style="display:flex;gap:8px;flex-wrap:wrap">'+swatches+'</div></div>'+
       '<div id="login-fields" style="'+(curAcc==='ninguno'?'display:none':'')+'"><div class="grid2">'+
         '<div class="field"><label>Usuario (para entrar)</label><input id="f-user" value="'+(u?esc(u.usuario||''):'')+'" placeholder="ej: lucas" '+((u&&u.usuario)?'disabled style="opacity:.6"':'')+'></div>'+
@@ -1606,12 +1721,15 @@ function empleadoForm(id){
 }
 async function saveEmpleado(id){
   var name=$('#f-name').value.trim(), oficio=$('#f-oficio').value.trim(), color=$('#f-color').value, acc=$('#f-acc').value;
+  var tel=($('#f-tel')&&$('#f-tel').value.trim())||'', dni=($('#f-dni')&&$('#f-dni').value.trim())||'';
+  var jornal=($('#f-jornal')&&$('#f-jornal').value!=='')?Math.round(Number($('#f-jornal').value)||0):null;
+  var activo=!($('#f-activo')&&$('#f-activo').value==='0');
   var passEl=$('#f-pass'), pass=passEl?passEl.value:'';
   var userEl=$('#f-user'), user=(acc!=='ninguno'&&userEl)?normUser(userEl.value):'';
   if(!name){ alert('El nombre es obligatorio.'); return; }
   if(id){
     var u=USUARIOS.find(function(x){return x.id===id;}); if(!u)return;
-    var upd={nombre:name,oficio:oficio,color:color,rol:acc};
+    var upd={nombre:name,oficio:oficio,color:color,rol:acc,telefono:tel,dni:dni,jornal:jornal,activo:activo};
     if(acc==='ninguno'){ upd.usuario=''; upd.claveHash=''; }
     else {
       if(!u.usuario){ if(!user){alert('Poné un usuario para el acceso.');return;} if(USUARIOS.some(function(x){return x.id!==id && x.usuario===user;})){alert('Ese usuario ya existe.');return;} upd.usuario=user; if(!pass){alert('Poné una contraseña.');return;} }
@@ -1620,7 +1738,7 @@ async function saveEmpleado(id){
     try{ await db.collection('usuarios').doc(id).set(upd,{merge:true}); closeModal(); toast('Empleado actualizado'); }catch(e){ alert('Error: '+e.message); }
   } else {
     var nid=uid();
-    var nu={id:nid,nombre:name,oficio:oficio,color:color,rol:acc,usuario:'',claveHash:'',creado:new Date().toISOString()};
+    var nu={id:nid,nombre:name,oficio:oficio,color:color,rol:acc,telefono:tel,dni:dni,jornal:jornal,activo:activo,usuario:'',claveHash:'',creado:new Date().toISOString()};
     if(acc!=='ninguno'){
       if(!user){ alert('Poné un usuario.'); return; }
       if(!pass){ alert('Poné una contraseña.'); return; }
