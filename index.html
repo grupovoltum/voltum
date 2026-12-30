@@ -472,6 +472,49 @@ function dashClienteNombre(id){var c=DASH.clientes.find(function(x){return x.id=
 function obraActiva(o){return (o.estado||'').toLowerCase()!=='finalizada' && (o.estado||'').toLowerCase()!=='suspendida';}
 function cobradoDe(oid){return DASH.movimientos.filter(function(m){return m.obraId==oid && INGRESOS_DASH.indexOf(m.tipo)>=0;}).reduce(function(a,b){return a+(Number(b.importe)||0);},0);}
 
+/* ---- Estadísticas de partes diarios por obra (días y jornales, sin plata) ---- */
+function partesStatsPorObra(){
+  var map={};
+  (DASH.partesDiarios||[]).forEach(function(p){
+    if(p.trabajo===false) return;
+    var oid=p.obraId||('x_'+(p.obraNombre||'sin'));
+    if(!map[oid]) map[oid]={id:p.obraId||'',nombre:p.obraNombre||'(sin obra)',diasSet:{},jornales:0,tardes:0,porDia:{}};
+    var m=map[oid], cu=p.cuadrilla||[];
+    m.diasSet[p.fecha]=1; m.jornales+=cu.length; m.porDia[p.fecha]=(m.porDia[p.fecha]||0)+cu.length;
+    m.tardes+=(p.tarde||[]).filter(function(id){return cu.indexOf(id)>=0;}).length;
+  });
+  return Object.keys(map).map(function(k){var m=map[k];return {id:m.id,nombre:m.nombre,dias:Object.keys(m.diasSet).length,jornales:m.jornales,tardes:m.tardes,porDia:m.porDia};})
+    .sort(function(a,b){return b.jornales-a.jornales;});
+}
+function miniBars(porDia){
+  var keys=Object.keys(porDia).sort(); if(!keys.length) return '<div style="font-size:12px;color:var(--ink-faint)">Sin datos.</div>';
+  var max=Math.max.apply(null,keys.map(function(k){return porDia[k];}))||1;
+  var bw=22, gap=14, W=Math.max(keys.length*(bw+gap)+8,60), H=74;
+  var bars=keys.map(function(k,i){var v=porDia[k], h=Math.max(3,v/max*46), x=i*(bw+gap)+6, y=54-h;
+    return '<rect x="'+x+'" y="'+y.toFixed(1)+'" width="'+bw+'" height="'+h.toFixed(1)+'" rx="3" fill="#05D398"/>'+
+      '<text x="'+(x+bw/2)+'" y="'+(y-3).toFixed(1)+'" text-anchor="middle" font-size="9.5" fill="#e7edf5" font-family="Space Grotesk" font-weight="700">'+v+'</text>'+
+      '<text x="'+(x+bw/2)+'" y="66" text-anchor="middle" font-size="8.5" fill="#8A97A6">'+k.slice(8)+'/'+k.slice(5,7)+'</text>';}).join('');
+  return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:'+W+'px;height:auto;display:block;overflow:visible">'+bars+'</svg>';
+}
+function manoObraCard(){
+  var st=partesStatsPorObra(); if(!st.length) return '';
+  var rows=st.map(function(o){return '<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)">'+
+    '<div style="flex:1;min-width:0;font-weight:600;font-size:14px">'+esc(o.nombre)+'</div>'+
+    '<div style="text-align:right;white-space:nowrap"><span style="font-family:\'Space Grotesk\';font-weight:700;font-size:16px;color:var(--volt)">'+o.jornales+'</span> <span style="font-size:11.5px;color:var(--ink-faint)">jornales</span> · <span style="font-family:\'Space Grotesk\';font-weight:700">'+o.dias+'</span> <span style="font-size:11.5px;color:var(--ink-faint)">días</span></div></div>';}).join('');
+  return '<div class="card-h" style="margin:20px 2px 8px">Mano de obra por obra</div>'+
+    '<div class="card"><div style="font-size:11.5px;color:var(--ink-faint);margin-bottom:2px">Jornales (días-hombre) y días trabajados, según los partes diarios.</div>'+rows+'</div>';
+}
+function analisisObrasBlock(){
+  var st=partesStatsPorObra();
+  if(!st.length) return '<div class="card"><div style="color:var(--ink-faint);font-size:13.5px">Todavía no hay partes diarios cargados. Cargalos desde WhatsApp con *parte diario*.</div></div>';
+  var blocks=st.map(function(o){return '<details class="card" style="margin-bottom:10px"><summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px">'+
+    '<div style="flex:1;min-width:0;font-weight:700">'+esc(o.nombre)+'</div>'+
+    '<div style="font-size:12.5px;color:var(--ink-soft);white-space:nowrap"><b style="font-family:\'Space Grotesk\'">'+o.jornales+'</b> jorn · <b style="font-family:\'Space Grotesk\'">'+o.dias+'</b> días'+(o.tardes?' · <b style="font-family:\'Space Grotesk\';color:#FF8C1A">'+o.tardes+'</b> tarde':'')+'</div>'+
+    '<span style="color:var(--ink-faint);font-size:12px">▾</span></summary>'+
+    '<div style="padding-top:12px;border-top:1px solid var(--line);margin-top:10px"><div style="font-size:11.5px;color:var(--ink-faint);margin-bottom:8px">Jornales por día</div>'+miniBars(o.porDia)+'</div></details>';}).join('');
+  return '<div class="card-h" style="margin:4px 2px 8px">Análisis por obra · todos los días</div>'+blocks;
+}
+
 function saludoFecha(){
   var d=new Date();
   var dias=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
@@ -594,6 +637,7 @@ function renderInicioSocio(c){
   html+='<div class="card-h" style="margin:20px 2px 8px">Obras activas'+(activas.length?(' · '+activas.length):'')+'</div>';
   if(activas.length) html+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">'+activas.map(dashObraCard).join('')+'</div>';
   else html+='<div class="empty">No hay obras activas en este momento.</div>';
+  html+=manoObraCard();
   if(obrasPend.length) html+=listaObrasCard('Pendientes de confirmar',obrasPend,'',true);
   if(finalizadas.length) html+=listaObrasCard('Finalizadas',finalizadas,'',true);
   c.innerHTML=html;
@@ -1789,7 +1833,7 @@ function renderEmpList(){
         '<div style="font-size:11px;color:var(--ink-faint)">'+c.dias+' días'+(c.pagado?' · ✓':'')+'</div></div>'+
       '<span style="color:var(--ink-faint);font-size:20px;margin-left:4px">›</span></div>';
   }).join('');
-  return weekNav()+
+  return analisisObrasBlock()+weekNav()+
     '<div class="card" style="padding:0;overflow:hidden">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line)"><div class="card-h" style="margin:0">Equipo · '+USUARIOS.length+'</div><button class="btn primary sm" onclick="empleadoForm()">'+ICO.plus+' Nuevo empleado</button></div>'+
       (rows||'<div class="empty" style="padding:18px">Sin empleados</div>')+
