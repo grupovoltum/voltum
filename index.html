@@ -1873,11 +1873,12 @@ function saveLiq(L){ db.collection('liquidaciones').doc(L.id).set(L).then(functi
   if(currentView==='empleados')renderEmpleados(); }).catch(function(e){alert('Error al guardar: '+e.message);}); }
 function computeLiq(empId){
   var mon0=new Date(LIQ_WEEK+'T00:00:00'),set={};for(var _i=0;_i<7;_i++){var _x=new Date(mon0);_x.setDate(mon0.getDate()+_i);set[isoD(_x)]=1;}
-  var byDate={};
+  var byDate={},partesDet=[];
   (DASH.partesDiarios||[]).forEach(function(p){ if(!set[p.fecha])return; if((p.cuadrilla||[]).indexOf(empId)<0)return;
     if(!byDate[p.fecha])byDate[p.fecha]={obras:{},tarde:false};
     var k=p.obraId||p.obraNombre||'?'; byDate[p.fecha].obras[k]=p.obraNombre||p.obraId||'Obra';
-    if((p.tarde||[]).indexOf(empId)>=0)byDate[p.fecha].tarde=true; });
+    if((p.tarde||[]).indexOf(empId)>=0)byDate[p.fecha].tarde=true;
+    partesDet.push({fecha:p.fecha,obraNombre:p.obraNombre||p.obraId||'Obra',tarea:p.tarea||'',tarde:(p.tarde||[]).indexOf(empId)>=0}); });
   var L=liqGet(empId)||{};
   (L.diasManuales||[]).forEach(function(dm){ if(!set[dm.fecha])return; if(!byDate[dm.fecha])byDate[dm.fecha]={obras:{},tarde:false};
     if(dm.obraId||dm.obraNombre)byDate[dm.fecha].obras[dm.obraId||dm.obraNombre]=dm.obraNombre||'Obra'; });
@@ -1889,11 +1890,13 @@ function computeLiq(empId){
   var extras=(L.extras||[]); var extrasTot=extras.reduce(function(a,e){return a+(Number(e.monto)||0);},0);
   var diasManuales=(L.diasManuales||[]).filter(function(dm){return set[dm.fecha];});
   return {fechas:fechas,dias:fechas.length,tardes:tardes,porObra:porObra,jornal:jornal,extras:extras,extrasTot:extrasTot,diasManuales:diasManuales,
+    partesDet:partesDet.sort(function(a,b){return (b.fecha||'').localeCompare(a.fecha||'');}),
     total:fechas.length*jornal+extrasTot,pagado:!!L.pagado,fechaPago:L.fechaPago,totalPagado:L.totalPagado};
 }
 function liqStats(u,c){
   var porObra=Object.keys(c.porObra).map(function(k){var o=c.porObra[k];return '<span style="font-size:11.5px;color:var(--ink-soft);background:rgba(255,255,255,.05);border-radius:6px;padding:2px 7px;margin:0 4px 4px 0;display:inline-block">'+esc(o.nombre)+' · '+d1(o.dias)+'d</span>';}).join('')||'<span style="font-size:11.5px;color:var(--ink-faint)">sin días cargados esta semana</span>';
   var extras=c.extras.map(function(e,i){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px"><span>➕ '+esc(e.just||'Extra')+' <span style="color:var(--ink-faint);font-size:11px">'+(e.fecha?fmtDM(e.fecha):'')+'</span></span><span style="display:flex;align-items:center;gap:8px"><b style="font-family:\'Space Grotesk\'">'+fmtMoney(e.monto)+'</b>'+(c.pagado?'':'<button class="btn-ico danger" onclick="delExtra(\''+u.id+'\','+i+')">'+ICO.trash+'</button>')+'</span></div>';}).join('');
+  var partes=(c.partesDet||[]).map(function(p){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px"><span>📅 <b style="font-family:\'Space Grotesk\'">'+fmtDM(p.fecha)+'</b> '+esc(p.obraNombre||'')+(p.tarea?' <span style="color:var(--ink-faint);font-size:11px">'+esc(p.tarea)+'</span>':'')+(p.tarde?' <span style="color:#FF8C1A;font-size:11px">⏰ tarde</span>':'')+'</span></div>';}).join('');
   var manual=c.diasManuales.map(function(dm){var idx=(liqGet(u.id).diasManuales||[]).indexOf(dm);return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px"><span>📅 '+fmtDM(dm.fecha)+' '+esc(dm.obraNombre||'')+' <span style="color:var(--ink-faint);font-size:11px">'+esc(dm.motivo||'día manual')+'</span></span>'+(c.pagado?'':'<button class="btn-ico danger" onclick="delDiaManual(\''+u.id+'\','+idx+')">'+ICO.trash+'</button>')+'</div>';}).join('');
   var totalShown=c.pagado?(c.totalPagado!=null?c.totalPagado:c.total):c.total;
   return '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:11px">'+
@@ -1901,7 +1904,7 @@ function liqStats(u,c){
       '<div style="text-align:right"><div style="font-family:\'Space Grotesk\';font-weight:800;font-size:22px;color:'+(c.pagado?'var(--volt)':'var(--ink)')+'">'+fmtMoney(totalShown)+'</div>'+(c.pagado?'<div style="font-size:10.5px;color:var(--volt)">✓ Pagado '+(c.fechaPago?fmtDM(c.fechaPago):'')+'</div>':'')+'</div></div>'+
     '<div style="display:flex;gap:18px;font-size:13px;color:var(--ink-soft);margin-bottom:10px"><span>📆 <b>'+c.dias+'</b> días</span><span>⏰ <b>'+c.tardes+'</b> tarde</span><span>➕ <b>'+fmtMoney(c.extrasTot)+'</b></span><span style="color:var(--ink-faint)">'+(c.jornal?('× '+fmtMoney(c.jornal)+'/día'):'sin jornal')+'</span></div>'+
     '<div style="margin-bottom:10px">'+porObra+'</div>'+
-    ((extras||manual)?('<div style="margin-bottom:10px">'+manual+extras+'</div>'):'')+
+    ((partes||manual||extras)?('<div style="margin-bottom:10px">'+partes+manual+extras+'</div>'):'')+
     (c.pagado?('<button class="btn ghost sm" onclick="togglePagado(\''+u.id+'\')">↩ Reabrir semana</button>'):
       ('<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn ghost sm" onclick="addDiaManual(\''+u.id+'\')">'+ICO.plus+' Día</button><button class="btn ghost sm" onclick="addExtra(\''+u.id+'\')">'+ICO.plus+' Extra</button><button class="btn primary sm" onclick="togglePagado(\''+u.id+'\')" style="margin-left:auto">✓ Marcar pagado</button></div>'));
 }
