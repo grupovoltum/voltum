@@ -1878,7 +1878,7 @@ function computeLiq(empId){
     if(!byDate[p.fecha])byDate[p.fecha]={obras:{},tarde:false};
     var k=p.obraId||p.obraNombre||'?'; byDate[p.fecha].obras[k]=p.obraNombre||p.obraId||'Obra';
     if((p.tarde||[]).indexOf(empId)>=0)byDate[p.fecha].tarde=true;
-    partesDet.push({fecha:p.fecha,obraNombre:p.obraNombre||p.obraId||'Obra',tarea:p.tarea||'',tarde:(p.tarde||[]).indexOf(empId)>=0}); });
+    partesDet.push({id:p.id,fecha:p.fecha,obraNombre:p.obraNombre||p.obraId||'Obra',tarea:p.tarea||'',tarde:(p.tarde||[]).indexOf(empId)>=0}); });
   var L=liqGet(empId)||{};
   (L.diasManuales||[]).forEach(function(dm){ if(!set[dm.fecha])return; if(!byDate[dm.fecha])byDate[dm.fecha]={obras:{},tarde:false};
     if(dm.obraId||dm.obraNombre)byDate[dm.fecha].obras[dm.obraId||dm.obraNombre]=dm.obraNombre||'Obra'; });
@@ -1896,7 +1896,7 @@ function computeLiq(empId){
 function liqStats(u,c){
   var porObra=Object.keys(c.porObra).map(function(k){var o=c.porObra[k];return '<span style="font-size:11.5px;color:var(--ink-soft);background:rgba(255,255,255,.05);border-radius:6px;padding:2px 7px;margin:0 4px 4px 0;display:inline-block">'+esc(o.nombre)+' · '+d1(o.dias)+'d</span>';}).join('')||'<span style="font-size:11.5px;color:var(--ink-faint)">sin días cargados esta semana</span>';
   var extras=c.extras.map(function(e,i){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px"><span>➕ '+esc(e.just||'Extra')+' <span style="color:var(--ink-faint);font-size:11px">'+(e.fecha?fmtDM(e.fecha):'')+'</span></span><span style="display:flex;align-items:center;gap:8px"><b style="font-family:\'Space Grotesk\'">'+fmtMoney(e.monto)+'</b>'+(c.pagado?'':'<button class="btn-ico danger" onclick="delExtra(\''+u.id+'\','+i+')">'+ICO.trash+'</button>')+'</span></div>';}).join('');
-  var partes=(c.partesDet||[]).map(function(p){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px"><span>📅 <b style="font-family:\'Space Grotesk\'">'+fmtDM(p.fecha)+'</b> '+esc(p.obraNombre||'')+(p.tarea?' <span style="color:var(--ink-faint);font-size:11px">'+esc(p.tarea)+'</span>':'')+(p.tarde?' <span style="color:#FF8C1A;font-size:11px">⏰ tarde</span>':'')+'</span></div>';}).join('');
+  var partes=(c.partesDet||[]).map(function(p){return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px"><span>📅 <b style="font-family:\'Space Grotesk\'">'+fmtDM(p.fecha)+'</b> '+esc(p.obraNombre||'')+(p.tarea?' <span style="color:var(--ink-faint);font-size:11px">'+esc(p.tarea)+'</span>':'')+(p.tarde?' <span style="color:#FF8C1A;font-size:11px">⏰ tarde</span>':'')+'</span>'+((c.pagado||!p.id)?'':'<button class="btn-ico danger" onclick="delParteDiario(\''+p.id+'\')">'+ICO.trash+'</button>')+'</div>';}).join('');
   var manual=c.diasManuales.map(function(dm){var idx=(liqGet(u.id).diasManuales||[]).indexOf(dm);return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13px"><span>📅 '+fmtDM(dm.fecha)+' '+esc(dm.obraNombre||'')+' <span style="color:var(--ink-faint);font-size:11px">'+esc(dm.motivo||'día manual')+'</span></span>'+(c.pagado?'':'<button class="btn-ico danger" onclick="delDiaManual(\''+u.id+'\','+idx+')">'+ICO.trash+'</button>')+'</div>';}).join('');
   var totalShown=c.pagado?(c.totalPagado!=null?c.totalPagado:c.total):c.total;
   return '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:11px">'+
@@ -1931,6 +1931,11 @@ function saveDiaManual(empId){ var f=$('#dm-fecha').value; var oid=$('#dm-obra')
   var o=(DASH.obras||[]).find(function(x){return x.id==oid;}); var L=liqMut(empId); L.diasManuales=L.diasManuales||[];
   L.diasManuales.push({fecha:f,obraId:oid||'',obraNombre:o?o.nombre:'',motivo:mo}); closeModal(); saveLiq(L); }
 function delDiaManual(empId,i){ var L=liqMut(empId); if(!L.diasManuales||!L.diasManuales[i])return; L.diasManuales.splice(i,1); saveLiq(L); }
+function delParteDiario(id){ if(!id)return; if(!confirm('¿Borrar este día del parte? Se quita de la liquidación de todos los que figuraban ese día.'))return;
+  db.collection('partes_diarios').doc(String(id)).delete().then(function(){
+    DASH.partesDiarios=(DASH.partesDiarios||[]).filter(function(x){return x.id!==id;});
+    toast('Parte borrado'); if(currentView==='empleados')renderEmpleados();
+  }).catch(function(e){toast('Error: '+e.message);}); }
 function togglePagado(empId){ var L=liqMut(empId);
   if(!L.pagado){ var c=computeLiq(empId); L.pagado=true; L.fechaPago=isoD(new Date()); L.jornalPagado=c.jornal; L.totalPagado=c.total; L.diasPagados=c.dias; L.tardesPagadas=c.tardes; L.porObraPagado=c.porObra; }
   else { L.pagado=false; delete L.fechaPago; delete L.totalPagado; delete L.jornalPagado; }
